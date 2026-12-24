@@ -67,7 +67,7 @@
 		"@types/jquery": "^4.0.0",
 		"happy-dom": "^21.0.1",
 		"jquery": "^4.0.0",
-		"rollup": "^4.60.1",
+		"rollup": "^5.0.2",
 		"size-limit": "^14.0.0",
 		"terser": "^5.36.0",
 		"typescript": "^7.0.2",
