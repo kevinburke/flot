@@ -140,3 +140,43 @@ errorPoints.yerr = { upperCap: (_ctx: CanvasRenderingContext2D, _x: string) => {
 errorPoints.xerr = { radius: "5" };
 // @ts-expect-error showing error bars requires a boolean
 errorPoints.yerr = { show: "true" };
+
+// The standalone pie plugin accepts both scalars and [x, value] pairs.
+plot(
+	el,
+	[
+		{ data: 2, label: "A" },
+		{ data: [[1, 3]], label: "B" },
+	],
+	{
+		series: {
+			pie: {
+				show: true,
+				radius: "auto",
+				label: { formatter: (label, slice) => label + slice.percent.toFixed(1) },
+			},
+		},
+		hooks: { draw: [(chart, ctx) => ctx.clearRect(0, 0, chart.width(), 1)] },
+	},
+);
+plot(el, data, { series: { bars: { barWidth: [86400000, true] } } });
+// @ts-expect-error absolute width requires a boolean flag
+plot(el, data, { series: { bars: { barWidth: [1, "true"] } } });
+// @ts-expect-error pie radii are numeric or auto
+plot(el, data, { series: { pie: { radius: "large" } } });
+// @ts-expect-error the event holder is a DOM element
+p.hooks.bindEvents.push((_plot, holder) => holder.data("plot"));
+
+p.hooks.processRawData.push((_plot, series, _raw, points) => {
+	series.xaxis.p2c(0);
+	const _stride: number | undefined = points.pointsize;
+	// @ts-expect-error the point format can be absent before processing
+	points.format.push({ x: true });
+});
+p.hooks.processDatapoints.push((_plot, series, points) => {
+	const _stride: number = points.pointsize;
+	series.datapoints.format.push({ x: true, computeRange: true });
+});
+p.hooks.drawSeries.push((_plot, ctx, series, index, resolve) => {
+	ctx.fillStyle = resolve(series.color, 0, index, "#000");
+});

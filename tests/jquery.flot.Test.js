@@ -1,4 +1,18 @@
 describe('flot', function() {
+    it('dispatches drawingdone synchronously for immediate overlay redraws', function() {
+        var placeholder = setFixtures('<div id="instant" style="width: 600px;height: 400px"></div>')
+            .find('#instant');
+        var completed = 0;
+        placeholder.on('drawingdone', function() {
+            completed++;
+        });
+        var plot = $.plot(placeholder, [[]], { interaction: { redrawOverlayInterval: -1 } });
+        expect(completed).toBe(1);
+        plot.triggerRedrawOverlay();
+        expect(completed).toBe(2);
+        plot.destroy();
+    });
+
     describe('setRange', function() {
         var placeholder, plot;
 

@@ -7,6 +7,29 @@ For earlier upstream history, see the [flot/flot repository](https://github.com/
 
 ## Unreleased
 
+## [5.2.0] - 2026-12-28
+
+### Added
+
+- Publish types for pie charts, scalar slice data, label formatters,
+  absolute and relative bar widths, time units and plugin hooks. Test the
+  declarations through both ES module and CommonJS package entry points.
+
+### Fixed
+
+- Fix a crash when drawing overlays synchronously with
+  `interaction.redrawOverlayInterval: -1`.
+- Read series settings without temporarily deleting the caller's `data`
+  property, so frozen series descriptors work.
+- Use the numeric width consistently for bar ranges, rendering and hit
+  testing, including an absolute width of zero.
+
+### Development
+
+- Check all JavaScript files in CI with `noImplicitAny` and `noImplicitThis`.
+  Remove the migration allowlist and include internal type tests in
+  `make types-source`. The source null-checking setting is unchanged.
+
 ## [5.1.7] - 2026-12-28
 
 ### Fixed

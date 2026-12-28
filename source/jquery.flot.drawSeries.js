@@ -12,7 +12,7 @@ import { color } from './jquery.colorhelpers.js';
 /** @typedef {{ min: number, max: number, p2c: (value: number) => number }} DrawAxis */
 /** @typedef {{ left: number, top: number }} PlotOffset */
 /** @typedef {string | CanvasGradient | CanvasPattern} FillStyle */
-/** @typedef {string | { colors: unknown[] }} ColorSpec */
+/** @typedef {string | { colors: Array<string | {brightness?: number, opacity?: number}> }} ColorSpec */
 /** @typedef {(spec: ColorSpec, bottom: number | null, top: number | null, defaultColor: string) => FillStyle} GetColorOrGradient */
 /** @typedef {((ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, shadow: boolean, fill?: boolean) => void) & { fill?: boolean }} DrawSymbol */
 /** @typedef {DrawSymbol | Record<string, DrawSymbol> | null} DrawSymbolOption */

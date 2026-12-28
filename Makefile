@@ -8,7 +8,7 @@ BIOME := $(NODE_BIN)/biome
 # rebuild instead of always re-running terser.
 SOURCES := $(wildcard source/jquery.*.js)
 
-.PHONY: all build clean format test test-unit test-browser test-package size types types-source types-source-strict types-source-strict-files types-source-file publint ci install help
+.PHONY: all build clean format test test-unit test-browser test-package size types types-source types-source-strict types-source-file publint ci install help
 
 all: build
 
@@ -57,23 +57,19 @@ size: build node_modules ## check bundle size budget (brotli)
 types: node_modules ## type-check the .d.ts files and compile test
 	$(NODE_BIN)/tsc --project types/tsconfig.json
 
-types-source: node_modules ## run the current source check during strictness migration
-	$(NODE_BIN)/tsc --project tsconfig.json --noImplicitAny false --noImplicitThis false
-
-types-source-strict: node_modules ## run the fully strict source check
+types-source: node_modules ## type-check all source files and internal type tests
 	$(NODE_BIN)/tsc --project tsconfig.json
 
-types-source-strict-files: node_modules ## strictly check the migrated source files
-	$(NODE_BIN)/tsc --project tsconfig.strict-files.json
+types-source-strict: types-source ## alias for the full source check
 
 types-source-file: node_modules ## strictly check one source file and its imports
 	test -n "$(FILE)"
-	$(NODE_BIN)/tsc --ignoreConfig --allowJs --checkJs --noEmit --noImplicitAny --noImplicitThis --strictNullChecks false --skipLibCheck --target ES2019 --module ESNext --moduleResolution bundler --lib ES2019,DOM --types jquery source/globals.d.ts $(FILE)
+	$(NODE_BIN)/tsc --ignoreConfig --allowJs --checkJs --noEmit --strict --noImplicitReturns --strictNullChecks false --skipLibCheck --target ES2019 --module ESNext --moduleResolution bundler --lib ES2019,DOM --types jquery source/globals.d.ts $(FILE)
 
 publint: build ## validate package.json fields and exports
 	npx --yes publint --strict
 
-ci: lint build test size types types-source types-source-strict-files publint ## run everything CI runs
+ci: lint build test size types types-source publint ## run everything CI runs
 
 help: ## list available targets
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)

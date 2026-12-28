@@ -50,7 +50,7 @@ plot(document.getElementById("placeholder"), data, options);
 Or via `<script>` tag from a CDN:
 
 ```html
-<script src="https://unpkg.com/@kevinburke/flot@5.1.7/dist/flot.min.js"></script>
+<script src="https://unpkg.com/@kevinburke/flot@5.2.0/dist/flot.min.js"></script>
 <script>
   Flot.plot(document.getElementById('placeholder'), data, options);
 </script>
@@ -60,7 +60,7 @@ Or via `<script>` tag from a CDN:
 
 ```html
 <script src="https://unpkg.com/jquery@3/dist/jquery.min.js"></script>
-<script src="https://unpkg.com/@kevinburke/flot@5.1.7/dist/jquery.flot.min.js"></script>
+<script src="https://unpkg.com/@kevinburke/flot@5.2.0/dist/jquery.flot.min.js"></script>
 <script>
   $.plot("#placeholder", data, options);
 </script>
@@ -115,6 +115,34 @@ plot(
 The plot function draws the chart immediately and returns a plot object. See
 the [API reference](docs/API.md) for the full option set.
 
+## TypeScript
+
+Both entry points include declarations. TypeScript can infer plugin hook
+arguments and pie label formatter parameters. Set an absolute bar width with
+a tuple, or use a number for a fraction of the point spacing.
+
+```ts
+import { plot, type PlotOptions } from "@kevinburke/flot";
+
+const options: PlotOptions = {
+	xaxis: { mode: "time", timeBase: "milliseconds" },
+	series: { bars: { show: true, barWidth: [86400000, true] } },
+};
+plot(
+	"#placeholder",
+	[
+		[
+			[0, 2],
+			[172800000, 3],
+		],
+	],
+	options,
+);
+```
+
+See [writing plugins](docs/PLUGINS.md) for typed hooks. Standalone plugins
+such as pie still need to be loaded at runtime.
+
 ## Documentation
 
 - [API reference](docs/API.md)
@@ -139,11 +167,16 @@ make lint        # run Biome lint + format check
 make format      # auto-format with Biome
 make test        # run unit, browser, and packed-package tests
 make test-package # test exports and declarations from the npm tarball
-make types-source-strict # check all JavaScript source during the strictness migration
+make types-source # check all JavaScript source and internal type tests
 make size        # check bundle size budget (brotli)
 make ci          # lint + build + test + size (what CI runs)
 make help        # list all targets
 ```
+
+The source stays in JavaScript. TypeScript checks JSDoc annotations with
+`noImplicitAny`, `noImplicitThis` and `noImplicitReturns` on every file.
+The source configuration leaves `strictNullChecks` off. Declaration and
+packed consumer tests run with strict null checks enabled.
 
 ## Releasing
 

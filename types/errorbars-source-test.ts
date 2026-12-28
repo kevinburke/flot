@@ -1,4 +1,4 @@
-// Internal source contracts, checked by make types-source-strict-files.
+// Internal source contracts, checked by make types-source.
 import { createErrorBarFormat } from "../source/jquery.flot.errorbars.js";
 
 const format = createErrorBarFormat("xy", true, false);

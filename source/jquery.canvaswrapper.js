@@ -53,19 +53,6 @@ import { width, height } from './helpers.js';
  */
 
 /**
- * @typedef {Object} CanvasInstance
- * @property {HTMLCanvasElement} element Canvas element.
- * @property {CanvasRenderingContext2D} context Canvas drawing context.
- * @property {number} pixelRatio Device pixel ratio.
- * @property {number} width Canvas width in pixels.
- * @property {number} height Canvas height in pixels.
- * @property {HTMLDivElement | null} SVGContainer SVG overlay container.
- * @property {Record<string, SVGGElement>} SVG SVG layers by class name.
- * @property {TextCache} _textCache Text measurement cache.
- * @property {(width: number, height: number) => void} resize Resize the canvas.
- */
-
-/**
  * @param {HTMLElement} container
  * @param {string} cls Space-separated CSS class names to find.
  * @returns {HTMLCanvasElement | null}
@@ -75,13 +62,12 @@ function findCanvas(container, cls) {
     return element instanceof HTMLCanvasElement ? element : null;
 }
 
-/**
- * @constructor
- * @this {CanvasInstance}
- * @param {string} cls Space-separated CSS class names to apply to the canvas.
- * @param {HTMLElement} container Element to contain the canvas.
- */
-var Canvas = function(cls, container) {
+class Canvas {
+    /**
+     * @param {string} cls Space-separated CSS class names to apply to the canvas.
+     * @param {HTMLElement} container Element to contain the canvas.
+     */
+    constructor(cls, container) {
         var element = findCanvas(container, cls);
 
         if (!element) {
@@ -110,6 +96,7 @@ var Canvas = function(cls, container) {
 
         // Collection of HTML div layers for text overlaid onto the canvas
 
+        /** @type {HTMLDivElement | null} */
         this.SVGContainer = null;
 		/** @type {Record<string, SVGGElement>} */
 		this.SVG = {};
@@ -133,7 +120,7 @@ var Canvas = function(cls, container) {
 	 * @param {number} width Canvas width in pixels.
 	 * @param {number} height Canvas height in pixels.
 	 */
-	Canvas.prototype.resize = function(width, height) {
+    resize(width, height) {
         var minSize = 10;
         width = width < minSize ? minSize : width;
         height = height < minSize ? minSize : height;
@@ -175,23 +162,23 @@ var Canvas = function(cls, container) {
         // appear at the same size; the extra pixels will just make them crisper.
 
         context.scale(pixelRatio, pixelRatio);
-    };
+    }
 
     /**
     - clear()
 
      Clears the entire canvas area, not including any overlaid HTML text
     */
-    Canvas.prototype.clear = function() {
+    clear() {
         this.context.clearRect(0, 0, this.width, this.height);
-    };
+    }
 
     /**
     - render()
 
      Finishes rendering the canvas, including managing the text overlay.
     */
-    Canvas.prototype.render = function() {
+    render() {
         var cache = this._textCache;
 
         // For each text layer, add elements marked as active that haven't
@@ -238,7 +225,7 @@ var Canvas = function(cls, container) {
 
             layer.style.display = display;
         }
-    };
+    }
 
     /**
     - getSVGLayer(classes)
@@ -248,7 +235,7 @@ var Canvas = function(cls, container) {
      used to uniquely identify the text layer. It return the svg-layer div.
     */
 	/** @param {string} classes Space-separated CSS class names for the layer. */
-	Canvas.prototype.getSVGLayer = function(classes) {
+    getSVGLayer(classes) {
         var layer = this.SVG[classes];
 
         // Create the SVG layer if it doesn't exist
@@ -282,7 +269,7 @@ var Canvas = function(cls, container) {
         }
 
         return layer;
-    };
+    }
 
     /**
     - getTextInfo(layer, text, font, angle, width)
@@ -330,10 +317,10 @@ var Canvas = function(cls, container) {
 	 * @param {string} layer CSS classes identifying the text layer.
 	 * @param {CanvasText} text Text to measure.
 	 * @param {CanvasFont} font CSS classes or a font specification.
-	 * @param {number | null | undefined} angle Rotation angle in degrees.
-	 * @param {number | null | undefined} width Maximum text width in pixels.
+	 * @param {number | null | undefined} [angle] Rotation angle in degrees.
+	 * @param {number | null | undefined} [width] Maximum text width in pixels.
 	 */
-	Canvas.prototype.getTextInfo = function(layer, text, font, angle, width) {
+    getTextInfo(layer, text, font, angle, width) {
         var textStyle, styleKey, fill, layerCache, styleCache, info;
 
         // Cast the value to a string, in case we were given a number or such
@@ -422,19 +409,6 @@ var Canvas = function(cls, container) {
 
         info.measured = true;
         return info;
-    };
-
-	/**
-	 * @param {SVGTextElement} element Text element to transform.
-	 * @param {SVGTransform[]} [transforms] SVG transforms to apply.
-	 */
-	function updateTransforms (element, transforms) {
-        element.transform.baseVal.clear();
-        if (transforms) {
-            transforms.forEach(/** @param {SVGTransform} t */ function(t) {
-                element.transform.baseVal.appendItem(t);
-            });
-        }
     }
 
     /**
@@ -455,13 +429,13 @@ var Canvas = function(cls, container) {
 	 * @param {number} y Vertical position in pixels.
 	 * @param {CanvasText} text Text to draw.
 	 * @param {CanvasFont} font CSS classes or a font specification.
-	 * @param {number | null | undefined} angle Rotation angle in degrees.
-	 * @param {number | null | undefined} width Maximum text width in pixels.
-	 * @param {'left' | 'center' | 'right'} halign Horizontal alignment.
-	 * @param {'top' | 'middle' | 'bottom'} valign Vertical alignment.
-	 * @param {SVGTransform[]} transforms SVG transforms to apply to the text.
+	 * @param {number | null | undefined} [angle] Rotation angle in degrees.
+	 * @param {number | null | undefined} [width] Maximum text width in pixels.
+	 * @param {'left' | 'center' | 'right'} [halign] Horizontal alignment.
+	 * @param {'top' | 'middle' | 'bottom'} [valign] Vertical alignment.
+	 * @param {SVGTransform[]} [transforms] SVG transforms to apply to the text.
 	 */
-	Canvas.prototype.addText = function(layer, x, y, text, font, angle, width, halign, valign, transforms) {
+    addText(layer, x, y, text, font, angle, width, halign, valign, transforms) {
 		var textString = '' + text,
 			info = this.getTextInfo(layer, textString, font, angle, width),
             positions = info.positions;
@@ -502,8 +476,8 @@ var Canvas = function(cls, container) {
                 } else {
                     position.element.textContent = textString;
                 }
-                position.element.setAttributeNS(null, 'x', x);
-                position.element.setAttributeNS(null, 'y', y);
+                position.element.setAttributeNS(null, 'x', String(x));
+                position.element.setAttributeNS(null, 'y', String(y));
                 position.x = x;
                 position.y = y;
                 // update the transforms
@@ -521,7 +495,7 @@ var Canvas = function(cls, container) {
         position = {
             active: true,
             rendered: false,
-            element: positions.length ? info.element.cloneNode() : info.element,
+            element: positions.length ? /** @type {SVGTextElement} */ (info.element.cloneNode()) : info.element,
             text: textString,
             x: x,
             y: y
@@ -537,43 +511,11 @@ var Canvas = function(cls, container) {
         }
 
         // Move the element to its final position within the container
-        position.element.setAttributeNS(null, 'x', x);
-        position.element.setAttributeNS(null, 'y', y);
+        position.element.setAttributeNS(null, 'x', String(x));
+        position.element.setAttributeNS(null, 'y', String(y));
         position.element.style.textAlign = halign;
         // update the transforms
         updateTransforms(position.element, transforms);
-    };
-
-	/**
-	 * @param {SVGTextElement} element SVG text element to inspect.
-	 * @param {number} index Tspan index within the text element.
-	 * @returns {SVGTSpanElement | null} Tspan at the requested index.
-	 */
-	function findTspanElement(element, index) {
-		var child = element.children[index];
-		return child instanceof SVGTSpanElement ? child : null;
-	}
-
-	/**
-	 * @param {string} text Text to split into SVG tspan elements.
-	 * @param {SVGTextElement} element SVG text element to populate.
-	 * @param {number} x Horizontal position in pixels.
-	 */
-	var addTspanElements = function(text, element, x) {
-        var lines = text.split('<br>'),
-            tspan, i, offset;
-
-        for (i = 0; i < lines.length; i++) {
-            tspan = findTspanElement(element, i);
-			if (!tspan) {
-				tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
-				element.appendChild(tspan);
-			}
-            tspan.textContent = lines[i];
-            offset = (i === 0 ? 0 : 1) + 'em';
-            tspan.setAttributeNS(null, 'dy', offset);
-            tspan.setAttributeNS(null, 'x', String(x));
-        }
     }
 
     /**
@@ -596,13 +538,13 @@ var Canvas = function(cls, container) {
      */
 	/**
 	 * @param {string} layer CSS classes identifying the text layer.
-	 * @param {number} x Horizontal position in pixels.
-	 * @param {number} y Vertical position in pixels.
+	 * @param {number} [x] Horizontal position in pixels.
+	 * @param {number} [y] Vertical position in pixels.
 	 * @param {CanvasText} [text] Text to remove; omit to clear the layer.
 	 * @param {CanvasFont} [font] CSS classes or a font specification.
 	 * @param {number} [angle] Rotation angle in degrees.
 	 */
-	Canvas.prototype.removeText = function(layer, x, y, text, font, angle) {
+    removeText(layer, x, y, text, font, angle) {
 		/** @type {TextInfo} */
 		var info;
 		var htmlYCoord;
@@ -637,7 +579,7 @@ var Canvas = function(cls, container) {
                 }
             });
         }
-    };
+    }
 
     /**
     - clearCache()
@@ -647,7 +589,7 @@ var Canvas = function(cls, container) {
      Use this function before plot.setupGrid() and plot.draw() if the plot just
      became visible or the styles changed.
     */
-	Canvas.prototype.clearCache = function() {
+    clearCache() {
         var cache = this._textCache;
         for (var layerKey of Object.keys(cache)) {
             var layer = this.getSVGLayer(layerKey);
@@ -655,11 +597,58 @@ var Canvas = function(cls, container) {
         }
 
         this._textCache = {};
-    };
-
-	/** @param {string} text */
-	function generateKey(text) {
-        return text.replace(/\d/g, '0');
     }
+
+}
+
+/**
+ * @param {SVGTextElement} element Text element to transform.
+ * @param {SVGTransform[]} [transforms] SVG transforms to apply.
+ */
+function updateTransforms (element, transforms) {
+    element.transform.baseVal.clear();
+    if (transforms) {
+        transforms.forEach(/** @param {SVGTransform} t */ function(t) {
+            element.transform.baseVal.appendItem(t);
+        });
+    }
+}
+
+/**
+ * @param {SVGTextElement} element SVG text element to inspect.
+ * @param {number} index Tspan index within the text element.
+ * @returns {SVGTSpanElement | null} Tspan at the requested index.
+ */
+function findTspanElement(element, index) {
+    var child = element.children[index];
+    return child instanceof SVGTSpanElement ? child : null;
+}
+
+/**
+ * @param {string} text Text to split into SVG tspan elements.
+ * @param {SVGTextElement} element SVG text element to populate.
+ * @param {number} x Horizontal position in pixels.
+ */
+function addTspanElements(text, element, x) {
+    var lines = text.split('<br>'),
+        tspan, i, offset;
+
+    for (i = 0; i < lines.length; i++) {
+        tspan = findTspanElement(element, i);
+        if (!tspan) {
+            tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+            element.appendChild(tspan);
+        }
+        tspan.textContent = lines[i];
+        offset = (i === 0 ? 0 : 1) + 'em';
+        tspan.setAttributeNS(null, 'dy', offset);
+        tspan.setAttributeNS(null, 'x', String(x));
+    }
+}
+
+/** @param {string} text */
+function generateKey(text) {
+    return text.replace(/\d/g, '0');
+}
 
 export { Canvas };

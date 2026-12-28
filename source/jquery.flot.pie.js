@@ -66,18 +66,73 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
 
     var REDRAW_SHRINK = 0.95;
 
+    /** @typedef {import('../types/index.js').PieSlice} PieSlice */
+    /** @typedef {CanvasRenderingContext2D} Context */
+    /** @typedef {{data: number | number[] | number[][], color: string, label?: string}} SliceInput */
+    /**
+     * The core merges defaults before processOptions resolves the automatic
+     * radius. Drawing and hit testing always see a numeric radius.
+     * @typedef {Object} PieSettings
+     * @property {boolean} show
+     * @property {number} radius
+     * @property {number} innerRadius
+     * @property {number} startAngle
+     * @property {number} tilt
+     * @property {{ left: number, top: number, alpha: number }} shadow
+     * @property {{ left: number | "auto", top: number }} offset
+     * @property {{ color: string, width: number }} stroke
+     * @property {{ show: boolean | "auto", radius: number, threshold: number,
+     *   formatter: (label: string, slice: PieSlice) => string,
+     *   background: { color: string | null, opacity: number } }} label
+     * @property {{ threshold: number, color: string | null, label: string }} combine
+     * @property {{ opacity: number }} highlight
+     */
+    /** @typedef {Omit<PieSettings, "radius"> & {radius: number | "auto"}} PieDefaults */
+    /**
+     * @template T
+     * @typedef {{series: {pie: T}, grid: {show: boolean, hoverable: boolean, clickable: boolean, autoHighlight: boolean},
+     *   legend: {show: boolean, position: string, labelFormatter?: (label: string, slice: PieSlice) => string}}} Options
+     */
+    /**
+     * @typedef {Object} PiePlot
+     * @property {() => Options<PieSettings>} getOptions
+     * @property {() => Array<PieSlice & {pie: PieSettings}>} getData
+     * @property {(slices: PieSlice[]) => void} setData
+     * @property {(slices: PieSlice[]) => void} [setSeries]
+     * @property {() => void} [insertLegend]
+     * @property {() => HTMLCanvasElement} getCanvas
+     * @property {() => HTMLElement} getPlaceholder
+     * @property {() => {left: number, top: number}} offset
+     * @property {() => void} triggerRedrawOverlay
+     * @property {{
+     *   processOptions: Array<(plot: PiePlot, options: Options<PieDefaults>) => void>,
+     *   bindEvents: Array<(plot: PiePlot, holder: HTMLElement) => void>,
+     *   shutdown: Array<(plot: PiePlot, holder: HTMLElement) => void>,
+     *   processDatapoints: Array<(plot: PiePlot) => void>,
+     *   draw: Array<(plot: PiePlot, ctx: Context) => void>,
+     *   drawOverlay: Array<(plot: PiePlot, ctx: Context) => void>
+     * }} hooks
+     */
+
+    /** @param {PiePlot} plot */
     function init(plot) {
-        var canvas = null,
-            target = null,
+        /** @type {HTMLElement} */
+        var target = null,
+            /** @type {Options<PieSettings>} */
             options = null,
+            /** @type {number} */
             maxRadius = null,
+            /** @type {number} */
             centerLeft = null,
+            /** @type {number} */
             centerTop = null,
             processed = false,
+            /** @type {Context} */
             ctx = null;
 
         // interactive variables
 
+        /** @type {Array<{series: PieSlice, auto: string | false}>} */
         var highlights = [];
 
         // add hook to determine if pie plugin in enabled, and then perform necessary operations
@@ -138,10 +193,10 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
             highlights = [];
         });
 
-        plot.hooks.processDatapoints.push(function(plot, series, data, datapoints) {
+        plot.hooks.processDatapoints.push(function(plot) {
             var options = plot.getOptions();
             if (options.series.pie.show) {
-                processDatapoints(plot, series, datapoints);
+                processDatapoints(plot);
             }
         });
 
@@ -159,68 +214,62 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
             }
         });
 
-        function processDatapoints(plot, series, datapoints) {
+        /** @param {PiePlot} plot */
+        function processDatapoints(plot) {
             if (!processed) {
                 processed = true;
-                canvas = plot.getCanvas();
-                target = canvas.parentElement;
+                target = plot.getCanvas().parentElement;
                 options = plot.getOptions();
                 plot.setData(combine(plot.getData()));
             }
         }
 
+        // Numeric strings are accepted for compatibility. Invalid slice
+        // values contribute zero to the total.
+        /** @param {number} value */
+        function sliceValue(value) {
+            return isFinite(value) && !isNaN(parseFloat(String(value))) ? +value : 0;
+        }
+
+        /** @param {SliceInput[]} data */
         function combine(data) {
             var total = 0,
                 combined = 0,
                 numCombined = 0,
                 color = options.series.pie.combine.color,
+                /** @type {PieSlice[]} */
                 newdata = [],
-                i,
-                value;
+                i;
 
             // Fix up the raw data from Flot, ensuring the data is numeric
 
             for (i = 0; i < data.length; ++i) {
-                value = data[i].data;
-
-                // If the data is an array, we'll assume that it's a standard
-                // Flot x-y pair, and are concerned only with the second value.
-
-                // Note how we use the original array, rather than creating a
-                // new one; this is more efficient and preserves any extra data
-                // that the user may have stored in higher indexes.
-
-                if (Array.isArray(value) && value.length === 1) {
-                    value = value[0];
-                }
-
+                const raw = data[i].data;
+                const value = Array.isArray(raw) && raw.length === 1 ? raw[0] : raw;
+                // Keep the original point, including extra plugin coordinates.
                 if (Array.isArray(value)) {
-                    // Equivalent to $.isNumeric() but compatible with jQuery < 1.7
-                    if (!isNaN(parseFloat(value[1])) && isFinite(value[1])) {
-                        value[1] = +value[1];
-                    } else {
-                        value[1] = 0;
-                    }
-                } else if (!isNaN(parseFloat(value)) && isFinite(value)) {
-                    value = [1, +value];
+                    const point = /** @type {number[]} */ (value);
+                    point[1] = sliceValue(point[1]);
+                    data[i].data = [point];
                 } else {
-                    value = [1, 0];
+                    data[i].data = [[1, sliceValue(value)]];
                 }
-
-                data[i].data = [value];
             }
+
+            // Each scalar has now been replaced by an x-y pair.
+            const normalized = /** @type {Array<SliceInput & {data: number[][]}>} */ (data);
 
             // Sum up all the slices, so we can calculate percentages for each
 
             for (i = 0; i < data.length; ++i) {
-                total += data[i].data[0][1];
+                total += normalized[i].data[0][1];
             }
 
             // Count the number of slices with percentages below the combine
             // threshold; if it turns out to be just one, we won't combine.
 
             for (i = 0; i < data.length; ++i) {
-                value = data[i].data[0][1];
+                const value = normalized[i].data[0][1];
                 if (value / total <= options.series.pie.combine.threshold) {
                     combined += value;
                     numCombined++;
@@ -231,7 +280,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
             }
 
             for (i = 0; i < data.length; ++i) {
-                value = data[i].data[0][1];
+                const value = normalized[i].data[0][1];
                 if (numCombined < 2 || value / total > options.series.pie.combine.threshold) {
                     newdata.push(
                         extend(data[i], {     /* extend to allow keeping all other original data values
@@ -259,6 +308,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
             return newdata;
         }
 
+        /** @param {PiePlot} plot @param {Context} newCtx */
         function draw(plot, newCtx) {
             if (!target) {
                 return; // if no series were passed
@@ -429,6 +479,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
                     return true;
                 }
 
+                /** @param {number} angle @param {string} color @param {boolean} fill */
                 function drawSlice(angle, color, fill) {
                     if (angle <= 0 || isNaN(angle)) {
                         return;
@@ -475,6 +526,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
 
                     return true;
 
+                    /** @param {PieSlice} slice @param {number} startAngle @param {number} index */
                     function drawLabel(slice, startAngle, index) {
                         if (slice.data[0][1] === 0) {
                             return true;
@@ -506,7 +558,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
                         labelSpan.innerHTML = text;
                         target.appendChild(labelSpan);
 
-                        var label = target.querySelector("#pieLabel" + index);
+                        var label = labelSpan;
                         var labelTop = (y - label.clientHeight / 2);
                         var labelLeft = (x - label.clientWidth / 2);
 
@@ -528,7 +580,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
                             var bgDiv = document.createElement('div');
                             bgDiv.className = 'pieLabelBackground';
                             bgDiv.style.cssText = 'position:absolute;width:' + label.clientWidth + 'px;height:' + label.clientHeight + 'px;top:' + labelTop + 'px;left:' + labelLeft + 'px;background-color:' + c + ';';
-                            bgDiv.style.opacity = options.series.pie.label.background.opacity;
+                            bgDiv.style.opacity = String(options.series.pie.label.background.opacity);
                             label.parentNode.insertBefore(bgDiv, label);
                         }
 
@@ -540,6 +592,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
 
         // Placed here because it needs to be accessed from multiple locations
 
+        /** @param {Context} layer */
         function drawDonutHole(layer) {
             // The closure-scoped `options` is set by the processDatapoints
             // hook on first draw, but drawDonutHole can be reached from
@@ -573,6 +626,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
 
         //-- Additional Interactive related functions --
 
+        /** @param {number[][]} poly @param {number[]} pt */
         function isPointInPoly(poly, pt) {
             for (var c = false, i = -1, l = poly.length, j = l - 1; ++i < l; j = i) {
                 ((poly[i][1] <= pt[1] && pt[1] < poly[j][1]) ||
@@ -583,6 +637,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
             return c;
         }
 
+        /** @param {number} mouseX @param {number} mouseY */
         function findNearbySlice(mouseX, mouseY) {
             var slices = plot.getData(),
                 options = plot.getOptions(),
@@ -647,16 +702,23 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
             return null;
         }
 
+        /** @param {Event} e */
         function onMouseMove(e) {
-            triggerClickHoverEvent("plothover", e);
+            if (e instanceof MouseEvent) {
+                triggerClickHoverEvent("plothover", e);
+            }
         }
 
+        /** @param {Event} e */
         function onClick(e) {
-            triggerClickHoverEvent("plotclick", e);
+            if (e instanceof MouseEvent) {
+                triggerClickHoverEvent("plotclick", e);
+            }
         }
 
         // trigger click or hover event (they send the same parameters so we share their code)
 
+        /** @param {string} eventname @param {MouseEvent} e */
         function triggerClickHoverEvent(eventname, e) {
             // See drawDonutHole above: read `options` fresh in case the
             // event fires before processDatapoints has run.
@@ -688,6 +750,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
             trigger(target, eventname, [pos, item]);
         }
 
+        /** @param {PieSlice} s @param {string} auto */
         function highlight(s, auto) {
             //if (typeof s == "number") {
             //    s = series[s];
@@ -703,6 +766,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
             }
         }
 
+        /** @param {PieSlice} s */
         function unhighlight(s) {
             if (s == null) {
                 highlights = [];
@@ -721,6 +785,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
             }
         }
 
+        /** @param {PieSlice} s */
         function indexOfHighlight(s) {
             for (var i = 0; i < highlights.length; ++i) {
                 var h = highlights[i];
@@ -731,6 +796,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
             return -1;
         }
 
+        /** @param {PiePlot} plot @param {Context} octx */
         function drawOverlay(plot, octx) {
             var options = plot.getOptions();
             var radius = options.series.pie.radius > 1 ? options.series.pie.radius : maxRadius * options.series.pie.radius;
@@ -747,6 +813,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
 
             octx.restore();
 
+            /** @param {PieSlice} series */
             function drawHighlight(series) {
                 if (series.angle <= 0 || isNaN(series.angle)) {
                     return;
@@ -767,6 +834,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
     } // end init (plugin body)
 
     // define pie specific options and their default values
+    /** @type {{series: {pie: PieDefaults}}} */
     var options = {
         series: {
             pie: {

@@ -64,3 +64,26 @@ return DOM elements. Wrap them in `$()` if you need jQuery methods.
   call `chart.setData(data)`, `chart.setupGrid()` and `chart.draw()`.
 
 See the [API reference](API.md) and [interaction guide](interactions.md).
+
+## TypeScript in 5.2
+
+When reading `bars.barWidth`, check `Array.isArray(width)` before using
+the value in arithmetic. The tuple stores the width in its first element
+and the absolute flag in its second. Annotate separately constructed
+options with `PlotOptions` to preserve the tuple type.
+
+The pie plugin accepts scalar values and coordinate pairs. Load the plugin
+as described above. The `PieOptions` and `PieSlice` declarations describe
+the configuration and the calculated slice passed to label formatters.
+
+```ts
+import type { PieOptions } from "@kevinburke/flot";
+
+const pie: PieOptions = {
+    show: true,
+    label: {
+        show: true,
+        formatter: (_label, slice) => slice.percent.toFixed(1) + "%"
+    }
+};
+```

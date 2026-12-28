@@ -11,3 +11,18 @@ jqueryPlot.setData([]);
 release.toUpperCase();
 // @ts-expect-error version must not resolve to any
 const invalid: number = flot.version;
+
+const pie: flot.PieOptions = {
+	show: true,
+	label: { formatter: (label, slice) => label + slice.percent.toFixed(1) },
+};
+$.plot("#chart", [{ label: "One", data: 1 }], { series: { pie } });
+const plugin: flot.Plugin = {
+	init(chart) {
+		chart.hooks.draw.push((instance, ctx) => ctx.fillRect(0, 0, instance.width(), 2));
+	},
+	options: { series: { bars: { barWidth: [10, true] } } },
+};
+$.plot.plugins.push(plugin);
+// @ts-expect-error pie thresholds are numeric
+pie.combine = { threshold: "low" };
