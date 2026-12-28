@@ -435,7 +435,14 @@ import { plugins } from './plugin-registry.js';
         };
         plot.shutdown = shutdown;
         plot.destroy = function() {
+            // A replacement already shut us down and owns the shared canvases.
+            if (!plot || data(placeholder, "plot") !== plot) {
+                return;
+            }
             shutdown();
+            if (data(placeholder, "plot") !== plot) {
+                return;
+            }
             removeData(placeholder, "plot");
             placeholder.innerHTML = '';
 
@@ -2988,7 +2995,7 @@ import { plugins } from './plugin-registry.js';
         }
     }
 
-    export var version = "5.1.6";
+    export var version = "5.1.7";
 
     // The main plot function.
     export function plot(placeholder, data, options) {

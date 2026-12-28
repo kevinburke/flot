@@ -2,9 +2,10 @@
 
 A JavaScript plotting library for engineering and scientific applications.
 
-This is a maintained fork of [flot/flot](https://github.com/flot/flot), which
-has been unmaintained since 2019. The plotting API and behavior are the same;
-this fork modernizes the build toolchain, test infrastructure, and packaging.
+This maintained fork of [flot/flot](https://github.com/flot/flot) runs
+without jQuery and includes an adapter for existing `$.plot()` applications.
+See the [migration guide](docs/migration.md) for changes to events, plugins
+and time axes.
 
 ## Differences from flot/flot
 
@@ -49,7 +50,7 @@ plot(document.getElementById("placeholder"), data, options);
 Or via `<script>` tag from a CDN:
 
 ```html
-<script src="https://unpkg.com/@kevinburke/flot@5.1.6/dist/flot.min.js"></script>
+<script src="https://unpkg.com/@kevinburke/flot@5.1.7/dist/flot.min.js"></script>
 <script>
   Flot.plot(document.getElementById('placeholder'), data, options);
 </script>
@@ -59,14 +60,14 @@ Or via `<script>` tag from a CDN:
 
 ```html
 <script src="https://unpkg.com/jquery@3/dist/jquery.min.js"></script>
-<script src="https://unpkg.com/@kevinburke/flot@5.1.6/dist/jquery.flot.min.js"></script>
+<script src="https://unpkg.com/@kevinburke/flot@5.1.7/dist/jquery.flot.min.js"></script>
 <script>
   $.plot("#placeholder", data, options);
 </script>
 ```
 
-The jQuery adapter registers `$.plot()`, `$.color`, and `$.fn.plot()` so
-existing code works unchanged.
+The jQuery adapter registers `$.plot()`, `$.color`, and `$.fn.plot()`.
+Retrieve the current plot with `$("#placeholder").data("plot")`.
 
 When using a bundler, import the adapter alongside jQuery:
 
@@ -119,7 +120,13 @@ the [API reference](docs/API.md) for the full option set.
 - [API reference](docs/API.md)
 - [Plugins](docs/PLUGINS.md)
 - [Interactions](docs/interactions.md)
-- Examples are in the `examples/` directory.
+- [Migrating from upstream Flot](docs/migration.md)
+
+To try the [interactive sine wave](https://github.com/kevinburke/flot/blob/main/examples/without-jquery/index.html) without
+jQuery, run `make build` in a checkout and open
+`examples/without-jquery/index.html` in a browser. For the full gallery,
+including examples that fetch JSON, run `node tests/browser/server.mjs` and
+visit [the example index](http://localhost:4173/examples/index.html).
 
 ## Development
 
@@ -132,6 +139,7 @@ make lint        # run Biome lint + format check
 make format      # auto-format with Biome
 make test        # run unit, browser, and packed-package tests
 make test-package # test exports and declarations from the npm tarball
+make types-source-strict # check all JavaScript source during the strictness migration
 make size        # check bundle size budget (brotli)
 make ci          # lint + build + test + size (what CI runs)
 make help        # list all targets

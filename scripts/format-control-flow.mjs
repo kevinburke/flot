@@ -199,9 +199,6 @@ async function sourceFiles(directory) {
 			if (ignoredDirectories.has(entry.name)) {
 				continue;
 			}
-			if (directory === "examples" && entry.name === "shared") {
-				continue;
-			}
 			files.push(...(await sourceFiles(path.join(directory, entry.name))));
 		} else if (extensions.has(path.extname(entry.name))) {
 			files.push(path.join(directory, entry.name));

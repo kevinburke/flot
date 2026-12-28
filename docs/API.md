@@ -21,32 +21,26 @@
 
 ## Introduction ##
 
-Consider a call to the plot function:
+Give the plot a dedicated element with a nonzero width and height.
+See the [README](../README.md) for installation and browser script examples.
 
 ```js
-var plot = $.plot(placeholder, data, options);
+import { plot } from "@kevinburke/flot";
+
+const chart = plot("#placeholder", [[[0, 0], [1, 1], [2, 4]]]);
 ```
 
-The placeholder is a jQuery object or DOM element or jQuery expression
-that the plot will be put into. This placeholder needs to have its
-width and height set as explained in the [README](README.md) (go read that now if
-you haven't, it's short). The plot will modify some properties of the
-placeholder so it's recommended you simply pass in a div that you
-don't use for anything else. Make sure you check any fancy styling
-you apply to the div, e.g. background images have been reported to be a
-problem on IE 7.
+Pass a DOM element or a CSS selector, an array of data series, and optionally
+an options object. The returned plot object has [methods](#plot-methods) to
+update the data, redraw the chart and release resources.
 
-The plot function can also be used as a jQuery chainable property.  This form
-naturally can't return the plot object directly, but you can still access it
-via the 'plot' data key, like this:
+With the [jQuery adapter](../README.md#usage-with-jquery-backwards-compatible),
+`$.plot(placeholder, data, options)` also accepts a jQuery object.
+The chainable form stores the plot on each matched element.
 
 ```js
-var plot = $("#placeholder").plot(data, options).data("plot");
+const chart = $("#placeholder").plot(data, options).data("plot");
 ```
-
-The format of the data is documented below, as is the available
-options. The plot object returned from the call has some methods you
-can call. These are documented separately below.
 
 Note that in general Flot gives no guarantees if you change any of the
 objects you pass in to the plot function or get out of it since
@@ -261,7 +255,7 @@ sorted: function(a, b) {
 xaxis, yaxis: {
     show: null or true/false
     position: "bottom" or "top" or "left" or "right"
-    mode: null or "time" ("time" requires jquery.flot.time.js plugin)
+    mode: null or "time"
     inverted: null or true/false
     timezone: null, "browser" or timezone (only makes sense for mode: "time")
 
@@ -316,8 +310,7 @@ The "position" option specifies where the axis is placed, bottom or
 top for x axes, left or right for y axes. The "mode" option determines
 how the data is interpreted, the default of null means as decimal
 numbers. Use "time" for time series data; see the time series data
-section. The time plugin (jquery.flot.time.js) is required for time
-series support.
+section.
 
 The "inverted" options specifies whether the transform and inverseTransform should
 include a negating transform which will reverse the axis.
@@ -599,98 +592,23 @@ x2/x3/... or x2axis/x3axis/... instead of "x" or "xaxis".
 
 ## Time series data ##
 
-Please note that it is now required to include the time plugin,
-jquery.flot.time.js, for time series support.
+Time support is built in. Use numeric timestamps relative to the Unix
+epoch (January 1, 1970 at 00:00 UTC). The default `timeBase` is
+`"seconds"`. For values from `Date.now()` or `Date.getTime()`, set
+`xaxis: { mode: "time", timeBase: "milliseconds" }`. Flot also accepts
+`"microseconds"`.
 
-Time series are a bit more difficult than scalar data because
-calendars don't follow a simple base 10 system. For many cases, Flot
-abstracts most of this away, but it can still be a bit difficult to
-get the data into Flot. So we'll first discuss the data format.
-
-The time series support in Flot is based on Javascript timestamps,
-i.e. everywhere a time value is expected or handed over, a Javascript
-timestamp number is used. This is a number, not a Date object. A
-Javascript timestamp is the number of milliseconds since January 1,
-1970 00:00:00 UTC. This is almost the same as Unix timestamps, except it's
-in milliseconds, so remember to multiply by 1000!
-
-You can see a timestamp like this
+Flot displays ticks in UTC by default. Set `timezone: "browser"` to use the
+visitor's local time, including daylight saving time. Keep timestamps in
+Unix time in both cases. For example, to plot two JavaScript timestamps
+one hour apart in local time, use the following options.
 
 ```js
-alert((new Date()).getTime())
+const now = Date.now();
+plot("#placeholder", [[[now - 3600000, 12], [now, 15]]], {
+	xaxis: { mode: "time", timeBase: "milliseconds", timezone: "browser" },
+});
 ```
-
-There are different schools of thought when it comes to display of
-timestamps. Many will want the timestamps to be displayed according to
-a certain time zone, usually the time zone in which the data has been
-produced. Some want the localized experience, where the timestamps are
-displayed according to the local time of the visitor. Flot supports
-both. Optionally you can include a third-party library to get
-additional timezone support.
-
-Default behavior is that Flot always displays timestamps according to
-UTC. The reason being that the core Javascript Date object does not
-support other fixed time zones. Often your data is at another time
-zone, so it may take a little bit of tweaking to work around this
-limitation.
-
-The easiest way to think about it is to pretend that the data
-production time zone is UTC, even if it isn't. So if you have a
-datapoint at 2002-02-20 08:00, you can generate a timestamp for eight
-o'clock UTC even if it really happened eight o'clock UTC+0200.
-
-In PHP you can get an appropriate timestamp with:
-
-```php
-strtotime("2002-02-20 UTC") * 1000
-```
-
-In Python you can get it with something like:
-
-```python
-calendar.timegm(datetime_object.timetuple()) * 1000
-```
-In Ruby you can get it using the `#to_i` method on the
-[`Time`](http://apidock.com/ruby/Time/to_i) object. If you're using the
-`active_support` gem (default for Ruby on Rails applications) `#to_i` is also
-available on the `DateTime` and `ActiveSupport::TimeWithZone` objects. You
-simply need to multiply the result by 1000:
-
-```ruby
-Time.now.to_i * 1000     # => 1383582043000
-# ActiveSupport examples:
-DateTime.now.to_i * 1000 # => 1383582043000
-ActiveSupport::TimeZone.new('Asia/Shanghai').now.to_i * 1000
-# => 1383582043000
-```
-
-In .NET you can get it with something like:
-
-```aspx
-public static int GetJavascriptTimestamp(System.DateTime input)
-{
-    System.TimeSpan span = new System.TimeSpan(System.DateTime.Parse("1/1/1970").Ticks);
-    System.DateTime time = input.Subtract(span);
-    return (long)(time.Ticks / 10000);
-}
-```
-
-Javascript also has some support for parsing date strings, so it is
-possible to generate the timestamps manually client-side.
-
-If you've already got the real UTC timestamp, it's too late to use the
-pretend trick described above. But you can fix up the timestamps by
-adding the time zone offset, e.g. for UTC+0200 you would add 2 hours
-to the UTC timestamp you got. Then it'll look right on the plot. Most
-programming environments have some means of getting the timezone
-offset for a specific date (note that you need to get the offset for
-each individual timestamp to account for daylight savings).
-
-The alternative with core Javascript is to interpret the timestamps
-according to the time zone that the visitor is in, which means that
-the ticks will shift with the time zone and daylight savings of each
-visitor. This behavior is enabled by setting the axis option
-"timezone" to the value "browser".
 
 If you need more time zone functionality than this, there is still
 another option. If you include the "timezone-js" library
@@ -777,7 +695,7 @@ more powerful date/time formatting.
 
 If everything else fails, you can control the formatting by specifying
 a custom tick formatter function as usual. Here's a simple example
-which will format December 24 as 24/12:
+which will format December 24 as 24/12 with `timeBase: "milliseconds"`.
 
 ```js
 tickFormatter: function (val, axis) {
@@ -872,12 +790,10 @@ setting fill to a number between 0 (fully transparent) and 1 (fully
 opaque).
 
 For bars, fillColor can be a gradient, see the gradient documentation
-below. "barWidth" is the width of the bars relative to the minimum distance
-between points. If the absolute flag is provided, the width
-of the bar will be in units of the x axis (or the y axis if "horizontal"
-is true),contrary to most other measures that are specified in pixels.
-For instance, for time series the unit is milliseconds so 24 * 60 * 60 * 1000
-produces bars with the width of a day. "align" specifies whether a bar
+below. A numeric `barWidth` is a fraction of the minimum spacing between
+points. For an absolute width, pass `[width, true]` in axis units. A one-day
+bar on a time axis uses `[86400, true]` in seconds or `[86400000, true]`
+with `timeBase: "milliseconds"`. "align" specifies whether a bar
 should be left-aligned (default), right-aligned or centered on top of
 the value it represents. When "horizontal" is on, the bars are drawn
 horizontally, i.e. from the y axis instead of the x axis; note that the
@@ -1054,25 +970,20 @@ true (the default), nearby data items are highlighted automatically.
 If needed, you can disable highlighting and control it yourself with
 the highlight/unhighlight plot methods described elsewhere.
 
-In case hoverable is set to true, plothovercleanup event will be triggered
-on or pinc interaction or if setData() function is called.
-
-You can use "plotclick" and "plothover" events like this:
+The core sends `plotclick` and `plothover` to the placeholder as
+`CustomEvent` objects. The position contains axis coordinates (`x`, `y`,
+`x2`, etc.) and page coordinates (`pageX`, `pageY`).
 
 ```js
-$.plot($("#placeholder"), [ d ], { grid: { clickable: true } });
-
-$("#placeholder").bind("plotclick", function (event, pos, items) {
-    alert("You clicked at " + pos.x + ", " + pos.y);
-    // axis coordinates for other axes, if present, are in pos.x2, pos.x3, ...
-    // if you need global screen coordinates, they are pos.pageX, pos.pageY
-
-    if (item) {
-        highlight(item.series, item.datapoint);
-        alert("You clicked a point!");
-    }
+const chart = plot("#placeholder", data, { grid: { clickable: true } });
+chart.getPlaceholder().addEventListener("plotclick", (event) => {
+	const [pos, item] = event.detail;
+	console.log(pos.x, pos.y, item);
 });
 ```
+
+With the jQuery adapter, use
+`$("#placeholder").on("plotclick", (event, pos, item) => { ... })`.
 
 The item object in this example is either null or a nearby object on the form:
 
@@ -1637,35 +1548,21 @@ hooks in the plugins bundled with Flot.
 
     ```function(plot, eventHolder)```
 
-    Called after Flot has setup its event handlers. Should set any
-    necessary event handlers on eventHolder, a jQuery object with the
-    canvas, e.g.
+    The event holder is the overlay canvas. Register native listeners here
+    and remove them on shutdown. Listen for plot events such as `plothover`
+    on `plot.getPlaceholder()`.
 
     ```js
-    function (plot, eventHolder) {
-        eventHolder.mousedown(function (e) {
-            alert("You pressed the mouse at " + e.pageX + " " + e.pageY);
+    function bindEvents(plot, eventHolder) {
+        function onPress(event) {
+            console.log(event.pageX, event.pageY);
+        }
+        eventHolder.addEventListener("pointerdown", onPress);
+        plot.hooks.shutdown.push(() => {
+            eventHolder.removeEventListener("pointerdown", onPress);
         });
     }
     ```
-
-    Interesting events include click, mousemove, mouseup/down. You can
-    use all jQuery events. Usually, the event handlers will update the
-    state by drawing something (add a drawOverlay hook and call
-    triggerRedrawOverlay) or firing an externally visible event for
-    user code. See the crosshair plugin for an example.
-
-    Currently, eventHolder actually contains both the static canvas
-    used for the plot itself and the overlay canvas used for
-    interactive features because some versions of IE get the stacking
-    order wrong. The hook only gets one event, though (either for the
-    overlay or for the static canvas).
-
-    Note that custom plot events generated by Flot are not generated on
-    eventHolder, but on the div placeholder supplied as the first
-    argument to the plot call. You can get that with
-    plot.getPlaceholder() - that's probably also the one you should use
-    if you need to fire a custom event.
 
  - drawOverlay  [phase 7]
 

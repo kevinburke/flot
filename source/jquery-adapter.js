@@ -56,6 +56,14 @@ setTrigger(function(el, type, args) {
     $(el).trigger(event);
 });
 
+helpers.setDataMirror(function(el, key, value) {
+    if (value === undefined) {
+        $(el).removeData(key);
+    } else {
+        $(el).data(key, value);
+    }
+});
+
 /** @param {any} placeholder @param {any} data @param {any} options */
 function jqueryPlot(placeholder, data, options) {
     var el = typeof placeholder === 'string'
@@ -96,7 +104,7 @@ $.color.extract = function(elem, cssProp) {
 // Chainable jQuery plugin: $(el).plot(data, options)
 $.fn.plot = function(data, options) {
     return this.each(function() {
-        plot(this, data, options);
+        jqueryPlot(this, data, options);
     });
 };
 

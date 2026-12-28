@@ -102,11 +102,21 @@ export function css(el, prop, val) {
 	return /** @type {any} */ (getComputedStyle(el))[prop];
 }
 
+// The adapter mirrors writes so jQuery sees the plot before the first draw.
+// Keep reads local so changes to jQuery's data cache cannot affect ownership.
+/** @type {(el: HTMLElement, key: string, value: object | undefined) => void} */
+var mirrorData = function() {};
+
+/** @param {typeof mirrorData} mirror */
+export function setDataMirror(mirror) {
+    mirrorData = mirror;
+}
+
 // Store or retrieve arbitrary data on an element.
 /** @type {WeakMap<object, Record<string, any>>} */
 var dataStore = new WeakMap();
 
-/** @param {HTMLElement} el @param {string} key @param {any} [val] */
+/** @param {HTMLElement} el @param {string} key @param {object} [val] */
 export function data(el, key, val) {
     var store = dataStore.get(el);
     if (!store) {
@@ -115,6 +125,7 @@ export function data(el, key, val) {
     }
     if (val !== undefined) {
         store[key] = val;
+        mirrorData(el, key, val);
         return;
     }
     return store[key];
@@ -126,6 +137,7 @@ export function removeData(el, key) {
     if (store) {
         if (key) {
             delete store[key];
+            mirrorData(el, key, undefined);
         } else {
             dataStore.delete(el);
         }

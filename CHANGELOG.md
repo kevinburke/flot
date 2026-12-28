@@ -7,6 +7,29 @@ For earlier upstream history, see the [flot/flot repository](https://github.com/
 
 ## Unreleased
 
+## [5.1.7] - 2026-12-28
+
+### Fixed
+
+- Restore `$(element).data("plot")` for plots created with `$.plot()` and
+  `$(element).plot()`, including during the first draw and after shutdown.
+  Replotting replaces the stored instance. Destroying a replaced plot now
+  leaves the current plot and its canvases intact.
+- Remove requests for obsolete scripts from the examples and fix the resize
+  demo with jQuery 4. Browser tests now check every example for missing
+  resources and script errors.
+
+### Documentation
+
+- Add a migration guide and an interactive example that runs without jQuery.
+  Update the API and interaction guides to cover native events, bundled
+  plugins and time units.
+
+### Development
+
+- Update build and test dependencies, including Rollup 5, and synchronize
+  the Biome schemas with the locked CLI.
+
 ## [5.1.6] - 2026-10-29
 
 ### Fixed
