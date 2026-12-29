@@ -112,7 +112,8 @@ import { plugins } from './plugin-registry.js';
         this.surface = surface;
         this.width = 0;
         this.height = 0;
-        this.elem = null;
+        this.labelWidth = 0;
+        this.labelHeight = 0;
     }
 
 	calculateSize() {

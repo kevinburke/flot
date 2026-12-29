@@ -125,6 +125,18 @@ describe('drawSeries', function() {
             expect(ctx.lineTo).toHaveBeenCalled();
         });
 
+        it('finishes the vertical step before each gap', function() {
+            series.lines.steps = true;
+            series.datapoints.points = [0, 2, 1, 5, null, null, 4, 2, 6, 9];
+            spyOn(ctx, 'moveTo').and.callThrough();
+            spyOn(ctx, 'lineTo').and.callThrough();
+
+            drawSeriesLines(series, ctx, plotOffset, plotWidth, plotHeight, null, getColorOrGradient);
+
+            expect(ctx.moveTo.calls.allArgs()).toEqual([[0, 2], [4, 2]]);
+            expect(ctx.lineTo.calls.allArgs()).toEqual([[1, 2], [1, 5], [6, 2], [6, 9]]);
+        });
+
         it('should fill the area when trailing step interpolation is enabled', function () {
             series.datapoints.points = [0, 0, 150, 25, 50, 75, 200, 100];
             series.lines.steps = true;
@@ -278,6 +290,28 @@ describe('drawSeries', function() {
 
             expect(ctx.moveTo).not.toHaveBeenCalled();
             expect(ctx.lineTo).not.toHaveBeenCalled();
+        });
+
+        it('skips points whose y coordinate is missing', function() {
+            series.datapoints.points = [100, null];
+            spyOn(ctx, 'arc').and.callThrough();
+            drawSeriesPoints(series, ctx, plotOffset, plotWidth, plotHeight, null, getColorOrGradient);
+            expect(ctx.arc).not.toHaveBeenCalled();
+        });
+
+        it('accepts a symbol callback on the series', function() {
+            series.points.symbol = dollar;
+            series.datapoints.points = [100, 25];
+            drawSeriesPoints(series, ctx, plotOffset, plotWidth, plotHeight, null, getColorOrGradient);
+            expect(dollar).toHaveBeenCalled();
+        });
+
+        it('leaves unfilled points hollow', function() {
+            series.points.fill = false;
+            series.datapoints.points = [100, 25];
+            spyOn(ctx, 'fill').and.callThrough();
+            drawSeriesPoints(series, ctx, plotOffset, plotWidth, plotHeight, null, getColorOrGradient);
+            expect(ctx.fill).not.toHaveBeenCalled();
         });
 
         it('should draw circles by default for values', function () {

@@ -1,14 +1,14 @@
 // jQuery adapter types. Importing this module augments the jQuery
 // static namespace with `$.plot()` and related properties.
 
-import type { DataSeries, Plot, PlotOptions } from "./index.js";
+import type { Plot, PlotData, PlotOptions, Plugin } from "./index.js";
 
 declare global {
 	interface JQueryStatic {
 		plot: {
-			(placeholder: string | HTMLElement | JQuery, data: DataSeries[], options?: PlotOptions): Plot;
+			(placeholder: string | HTMLElement | JQuery, data: PlotData, options?: PlotOptions): Plot;
 			version: string;
-			plugins: unknown[];
+			plugins: Plugin[];
 			saturated: unknown;
 			browser: unknown;
 			uiConstants: unknown;
@@ -33,6 +33,6 @@ declare global {
 	}
 
 	interface JQuery {
-		plot(data: DataSeries[], options?: PlotOptions): JQuery;
+		plot(data: PlotData, options?: PlotOptions): JQuery;
 	}
 }

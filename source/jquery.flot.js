@@ -1,4 +1,4 @@
-/* Javascript plotting library for jQuery, version 3.0.0.
+/* Flot plotting library.
 
 Copyright (c) 2007-2014 IOLA and Ole Laursen.
 Licensed under the MIT license.
@@ -11,7 +11,7 @@ import { color } from './jquery.colorhelpers.js';
 import { saturated } from './jquery.flot.saturated.js';
 import { browser } from './jquery.flot.browser.js';
 import { uiConstants } from './jquery.flot.uiConstants.js';
-import { drawSeries as drawSeriesModule } from './jquery.flot.drawSeries.js';
+import { barBaseline, barBounds, drawSeries as drawSeriesModule } from './jquery.flot.drawSeries.js';
 import { plugins } from './plugin-registry.js';
 
 /**
@@ -30,10 +30,10 @@ import { plugins } from './plugin-registry.js';
 
 /**
  * @typedef {PluginOptions & {
- *   position?: string,
- *   color?: string | number | null,
+ *   position: keyof BorderWidth,
+ *   color?: string | null,
  *   tickColor?: string | number | null,
- *   font?: PluginOptions | null,
+ *   font?: import("./jquery.canvaswrapper.js").FontSpec | null,
  *   autoScale?: string,
  *   offset?: PluginOptions,
  *   boxPosition?: AxisBoxPosition
@@ -75,9 +75,11 @@ import { plugins } from './plugin-registry.js';
  *   scale: number,
  *   tickSize: number,
  *   tickDecimals: number,
- *   ticks: Array<PluginOptions>,
- *   p2c: (value: string | number) => number,
- *   c2p: (value: string | number) => number
+ *   ticks: Tick[],
+ *   position: keyof BorderWidth,
+ *   tickGenerator: (axis: InternalAxis, plot: Plot) => number[],
+ *   p2c: (value: number) => number,
+ *   c2p: (value: number) => number
  * }} InternalAxis
  */
 
@@ -86,7 +88,7 @@ import { plugins } from './plugin-registry.js';
  *   show: boolean,
  *   aboveData: boolean,
  *   color: string,
- *   backgroundColor: string | PluginOptions | null,
+ *   backgroundColor: ColorSpec | null,
  *   borderColor: string | BorderColor | null,
  *   tickColor: string | null,
  *   margin: number | PluginOptions,
@@ -121,13 +123,34 @@ import { plugins } from './plugin-registry.js';
  */
 
 /**
- * @typedef {PluginOptions} InternalPlot
- */
-
-/**
  * @typedef {{ from?: number, to?: number, axis: InternalAxis }} ExtractedRange
  */
 
+/** @typedef {import("../types/index.js").PlotData} PlotData */
+/** @typedef {import("../types/index.js").PlotOptions} PlotOptions */
+/** @typedef {import("./jquery.flot.drawSeries.js").ColorSpec} ColorSpec */
+/** @typedef {InstanceType<typeof Canvas>} Surface */
+/** @typedef {"x" | "y"} Direction */
+/** @typedef {{v: number, label: string | {name: string}}} Tick */
+/** @typedef {{x: number, y: number, width: number, height: number}} LabelBox */
+/** @typedef {import("../types/index.js").DataRange} DataRange */
+/** @typedef {(index: number) => boolean} SeriesFilter */
+/** @typedef {(dx: number, dy: number) => number} Distance */
+/** @typedef {{event: string, handler: EventListener, eventHolder: HTMLElement, priority: number}} Listener */
+/**
+ * @typedef {{x?: boolean, y?: boolean, number?: boolean, required?: boolean,
+ *   computeRange?: boolean, defaultValue?: number | null}} PointField
+ */
+/**
+ * @typedef {import("./jquery.flot.drawSeries.js").DrawSeriesData & InternalSeriesOptions & {
+ *   data: Array<number[] | null>,
+ *   datapoints: {points: Array<number | null>, pointsize: number, format: PointField[]},
+ *   xaxis: InternalAxis,
+ *   yaxis: InternalAxis
+ * }} InternalSeries
+ */
+
+    /** @param {Pick<InternalAxis, "min" | "max" | "tickSize">} axis */
     function defaultTickGenerator(axis) {
         var ticks = [],
             start = saturated.saturate(saturated.floorInBase(axis.min, axis.tickSize)),
@@ -151,6 +174,7 @@ import { plugins } from './plugin-registry.js';
         return ticks;
     }
 
+    /** @param {number} value @param {InternalAxis} axis @param {number} [precision] */
     function defaultTickFormatter(value, axis, precision) {
         var oldTickDecimals = axis.tickDecimals,
             expPosition = ("" + value).indexOf("e");
@@ -159,7 +183,7 @@ import { plugins } from './plugin-registry.js';
             return expRepTickFormatter(value, axis, precision);
         }
 
-        if (precision > 0) {
+        if (precision != null && precision > 0) {
             axis.tickDecimals = precision;
         }
 
@@ -181,6 +205,7 @@ import { plugins } from './plugin-registry.js';
         return formatted;
     };
 
+    /** @param {number} value @param {InternalAxis} axis @param {number} [precision] */
     function expRepTickFormatter(value, axis, precision) {
         var expPosition = ("" + value).indexOf("e"),
             exponentValue = parseInt(("" + value).substr(expPosition + 1)),
@@ -199,6 +224,7 @@ import { plugins } from './plugin-registry.js';
         return x.toFixed() + 'e' + tenExponent;
     }
 
+    /** @param {number} num @param {number} precision */
     function recomputePrecision(num, precision) {
         //for numbers close to zero, the precision from flot will be a big number
         //while for big numbers, the precision will be negative
@@ -208,17 +234,24 @@ import { plugins } from './plugin-registry.js';
         return newPrecision <= 20 ? Math.floor(newPrecision) : 20;
     }
 
-    ///////////////////////////////////////////////////////////////////////////
-    // The top-level container for the entire plot.
-    function Plot(placeholder, data_, options_, plugins) {
+// The top-level container for the entire plot.
+class Plot {
+    /**
+     * @param {HTMLElement} placeholder
+     * @param {PlotData} data_
+     * @param {PlotOptions | undefined} options_
+     * @param {typeof import("./plugin-registry.js").plugins} plugins
+     */
+    constructor(placeholder, data_, options_, plugins) {
         // data is on the form:
         //   [ series1, series2 ... ]
         // where series is either just the data as [ [x1, y1], [x2, y2], ... ]
         // or { data: [ [x1, y1], [x2, y2], ... ], label: "some label", ... }
 
+        /** @type {InternalSeries[]} */
         var series = [],
-            /** @type {InternalOptions} */
-            options = {
+            /** @type {InternalOptions | null} */
+            settings = {
                 // the color theme used for graphs
                 colors: ["#edc240", "#afd8f8", "#cb4b4b", "#4da74d", "#9440ed"],
                 xaxis: {
@@ -325,11 +358,10 @@ import { plugins } from './plugin-registry.js';
                 },
                 hooks: {}
             },
-            surface = null, // the canvas for the plot itself
-            overlay = null, // canvas for interactive stuff on top of plot
-            eventHolder = null, // DOM element that events should be bound to
-            ctx = null,
-            octx = null,
+            /** @type {Surface | null} */
+            base = null,
+            /** @type {Surface | null} */
+            overlay = null,
             /** @type {InternalAxis[]} */
             xaxes = [],
             /** @type {InternalAxis[]} */
@@ -362,51 +394,68 @@ import { plugins } from './plugin-registry.js';
                 resize: [],
                 shutdown: []
             },
-            /** @type {InternalPlot} */
+            /** @type {Plot & {drawSymbol?: import("./jquery.flot.drawSeries.js").DrawSymbolOption}} */
             plot = this;
 
+        /** @type {Record<string, Listener[]>} */
         var eventManager = {};
 
         // interactive features
 
+        /** @type {number | null} */
         var redrawTimeout = null;
 
+        // Plugins initialize before the canvases exist. Destroy releases both
+        // canvases and the options, even if someone retains the plot object.
+        /**
+         * @template T
+         * @param {T | null} value
+         * @returns {T}
+         */
+        function requireActive(value) {
+            if (value == null) {
+                throw new Error("Plot is not active");
+            }
+            return value;
+        }
+
         // public functions
-        plot.setData = setData;
-        plot.setupGrid = setupGrid;
-        plot.draw = draw;
-        plot.getPlaceholder = function() {
+        this.setData = setData;
+        this.setupGrid = setupGrid;
+        this.draw = draw;
+        this.getPlaceholder = function() {
             return placeholder;
         };
-        plot.getCanvas = function() {
-            return surface.element;
+        this.getCanvas = function() {
+            return requireActive(base).element;
         };
-        plot.getSurface = function() {
-            return surface;
+        this.getSurface = function() {
+            return base;
         };
-        plot.getEventHolder = function() {
-            return eventHolder;
+        this.getEventHolder = function() {
+            return overlay && overlay.element;
         };
-        plot.getPlotOffset = function() {
+        this.getPlotOffset = function() {
             return plotOffset;
         };
-        plot.width = function() {
+        this.width = function() {
             return plotWidth;
         };
-        plot.height = function() {
+        this.height = function() {
             return plotHeight;
         };
-        plot.offset = function() {
-            var rect = eventHolder.getBoundingClientRect();
+        this.offset = function() {
+            var rect = requireActive(overlay).element.getBoundingClientRect();
             var o = { left: rect.left + window.scrollX, top: rect.top + window.scrollY };
             o.left += plotOffset.left;
             o.top += plotOffset.top;
             return o;
         };
-        plot.getData = function() {
+        this.getData = function() {
             return series;
         };
-        plot.getAxes = function() {
+        this.getAxes = function() {
+            /** @type {Record<string, InternalAxis>} */
             var res = {};
             xaxes.concat(yaxes).forEach(function(axis) {
                 if (axis) {
@@ -415,69 +464,73 @@ import { plugins } from './plugin-registry.js';
             });
             return res;
         };
-        plot.getXAxes = function() {
+        this.getXAxes = function() {
             return xaxes;
         };
-        plot.getYAxes = function() {
+        this.getYAxes = function() {
             return yaxes;
         };
-        plot.c2p = canvasToCartesianAxisCoords;
-        plot.p2c = cartesianAxisToCanvasCoords;
-        plot.getOptions = function() {
-            return options;
+        this.c2p = canvasToCartesianAxisCoords;
+        this.p2c = cartesianAxisToCanvasCoords;
+        this.getOptions = function() {
+            return settings;
         };
-        plot.triggerRedrawOverlay = triggerRedrawOverlay;
-        plot.pointOffset = function(point) {
+        this.triggerRedrawOverlay = triggerRedrawOverlay;
+        /** @param {Record<string, number>} point */
+        this.pointOffset = function(point) {
             return {
                 left: Math.trunc(xaxes[axisNumber(point, "x") - 1].p2c(+point.x) + plotOffset.left),
                 top: Math.trunc(yaxes[axisNumber(point, "y") - 1].p2c(+point.y) + plotOffset.top)
             };
         };
-        plot.shutdown = shutdown;
-        plot.destroy = function() {
+        this.shutdown = shutdown;
+        this.destroy = function() {
+            // A replacement already shut us down and owns the shared canvases.
+            if (data(placeholder, "plot") !== plot) {
+                return;
+            }
             shutdown();
+            if (data(placeholder, "plot") !== plot) {
+                return;
+            }
             removeData(placeholder, "plot");
             placeholder.innerHTML = '';
 
             series = [];
-            options = null;
-            surface = null;
+            settings = null;
+            base = null;
             overlay = null;
-            eventHolder = null;
-            ctx = null;
-            octx = null;
             xaxes = [];
             yaxes = [];
-            hooks = null;
-            plot = null;
+            eventManager = {};
         };
 
-        plot.resize = function() {
+        this.resize = function() {
             var w = width(placeholder),
                 h = height(placeholder);
-            surface.resize(w, h);
-            overlay.resize(w, h);
+            requireActive(base).resize(w, h);
+            requireActive(overlay).resize(w, h);
 
             executeHooks(hooks.resize, [w, h]);
         };
 
-        plot.clearTextCache = function () {
-            surface.clearCache();
-            overlay.clearCache();
+        this.clearTextCache = function () {
+            requireActive(base).clearCache();
+            requireActive(overlay).clearCache();
         };
 
-        plot.autoScaleAxis = autoScaleAxis;
-        plot.computeRangeForDataSeries = computeRangeForDataSeries;
-        plot.adjustSeriesDataRange = adjustSeriesDataRange;
-        plot.findNearbyItem = findNearbyItem;
-        plot.findNearbyItems = findNearbyItems;
-        plot.findNearbyInterpolationPoint = findNearbyInterpolationPoint;
-        plot.computeValuePrecision = computeValuePrecision;
-        plot.computeTickSize = computeTickSize;
-        plot.addEventHandler = addEventHandler;
+        this.autoScaleAxis = autoScaleAxis;
+        this.computeRangeForDataSeries = computeRangeForDataSeries;
+        this.adjustSeriesDataRange = adjustSeriesDataRange;
+        this.findNearbyItem = findNearbyItem;
+        this.findNearbyItems = findNearbyItems;
+        this.findNearbyInterpolationPoint = findNearbyInterpolationPoint;
+        this.computeValuePrecision = computeValuePrecision;
+        this.computeTickSize = computeTickSize;
+        this.addEventHandler = addEventHandler;
 
         // public attributes
-        plot.hooks = hooks;
+        this.hooks = hooks;
 
         // initialize
         var MINOR_TICKS_COUNT_CONSTANT = uiConstants.MINOR_TICKS_COUNT_CONSTANT;
@@ -490,9 +543,9 @@ import { plugins } from './plugin-registry.js';
         draw();
         bindEvents();
 
-		/** @this {any} */
-		function executeHooks(hook, args) {
-            args = [plot].concat(args);
+        /** @this {void} @param {HookRegistry[string]} hook @param {unknown[]} args */
+        function executeHooks(hook, args) {
+            args = [plot, ...args];
             for (var i = 0; i < hook.length; ++i) {
                 hook[i].apply(this, args);
             }
@@ -509,18 +562,17 @@ import { plugins } from './plugin-registry.js';
                 var p = plugins[i];
                 p.init(plot, classes);
                 if (p.options) {
-                    extend(true, options, p.options);
+                    extend(true, requireActive(settings), p.options);
                 }
             }
         }
 
+        /** @param {PlotOptions} [opts] */
         function parseOptions(opts) {
+            var options = requireActive(settings);
             extend(true, options, opts);
 
-            // extend merges arrays, rather than replacing them.  When less
-            // colors are provided than the size of the default palette, we
-            // end up with those colors plus the remaining defaults, which is
-            // not expected behavior; avoid it by replacing them here.
+            // Preserve the caller's palette, including its order and length.
 
             if (opts && opts.colors) {
                 options.colors = opts.colors;
@@ -558,8 +610,7 @@ import { plugins } from './plugin-registry.js';
             // If no x/y axis options were provided, create one of each anyway,
             // since the rest of the code assumes that they exist.
 
-            var i, axisOptions, axisCount,
-                fontSize = css(placeholder, "font-size"),
+            var fontSize = css(placeholder, "font-size"),
                 fontSizeDefault = fontSize ? +fontSize.replace("px", "") : 13,
                 fontDefaults = {
                     style: css(placeholder, "font-style"),
@@ -569,63 +620,37 @@ import { plugins } from './plugin-registry.js';
                     family: css(placeholder, "font-family")
                 };
 
-            axisCount = options.xaxes.length || 1;
-            for (i = 0; i < axisCount; ++i) {
-                axisOptions = options.xaxes[i];
-                if (axisOptions && !axisOptions.tickColor) {
-                    axisOptions.tickColor = axisOptions.color;
-                }
+            /**
+             * @param {InternalAxis[]} axes
+             * @param {InternalAxisOptions[]} overrides
+             * @param {InternalAxisOptions} defaults
+             */
+            function configureAxes(axes, overrides, defaults) {
+                var count = overrides.length || 1;
+                for (var i = 0; i < count; ++i) {
+                    var override = overrides[i];
+                    if (override && !override.tickColor) {
+                        override.tickColor = override.color;
+                    }
 
-                axisOptions = extend(true, {}, options.xaxis, axisOptions);
-                options.xaxes[i] = axisOptions;
+                    /** @type {InternalAxisOptions} */
+                    var settings = extend(true, {}, defaults, override);
+                    var axis = getOrCreateAxis(axes, i + 1);
+                    axis.options = overrides[i] = settings;
+                    axis.boxPosition = settings.boxPosition || {centerX: 0, centerY: 0};
 
-                if (axisOptions.font) {
-                    // font.color is left unset unless the caller provides
-                    // one, so tick labels follow the placeholder's CSS
-                    // color. Don't default it to axisOptions.color: that is
-                    // the grid color at 22% alpha, meant for axis lines.
-                    axisOptions.font = extend({}, fontDefaults, axisOptions.font);
-                    if (!axisOptions.font.lineHeight) {
-                        axisOptions.font.lineHeight = Math.round(axisOptions.font.size * 1.15);
+                    if (settings.font) {
+                        // Leave font.color unset to inherit the placeholder's CSS color.
+                        var font = settings.font = extend({}, fontDefaults, settings.font);
+                        if (!font.lineHeight) {
+                            font.lineHeight = Math.round(font.size * 1.15);
+                        }
                     }
                 }
             }
 
-            axisCount = options.yaxes.length || 1;
-            for (i = 0; i < axisCount; ++i) {
-                axisOptions = options.yaxes[i];
-                if (axisOptions && !axisOptions.tickColor) {
-                    axisOptions.tickColor = axisOptions.color;
-                }
-
-                axisOptions = extend(true, {}, options.yaxis, axisOptions);
-                options.yaxes[i] = axisOptions;
-
-                if (axisOptions.font) {
-                    // font.color is left unset unless the caller provides
-                    // one, so tick labels follow the placeholder's CSS
-                    // color. Don't default it to axisOptions.color: that is
-                    // the grid color at 22% alpha, meant for axis lines.
-                    axisOptions.font = extend({}, fontDefaults, axisOptions.font);
-                    if (!axisOptions.font.lineHeight) {
-                        axisOptions.font.lineHeight = Math.round(axisOptions.font.size * 1.15);
-                    }
-                }
-            }
-
-            // save options on axes for future reference
-            for (i = 0; i < options.xaxes.length; ++i) {
-                getOrCreateAxis(xaxes, i + 1).options = options.xaxes[i];
-            }
-
-            for (i = 0; i < options.yaxes.length; ++i) {
-                getOrCreateAxis(yaxes, i + 1).options = options.yaxes[i];
-            }
-
-            //process boxPosition options used for axis.box size
-            allAxes().forEach(function(axis) {
-                axis.boxPosition = axis.options.boxPosition || {centerX: 0, centerY: 0};
-            });
+            configureAxes(xaxes, options.xaxes, options.xaxis);
+            configureAxes(yaxes, options.yaxes, options.yaxis);
 
             // add hooks from options
             for (var n in hooks) {
@@ -637,6 +662,7 @@ import { plugins } from './plugin-registry.js';
             executeHooks(hooks.processOptions, [options]);
         }
 
+        /** @param {PlotData} d */
         function setData(d) {
             var oldseries = series;
             series = parseData(d);
@@ -644,20 +670,21 @@ import { plugins } from './plugin-registry.js';
             processData(oldseries);
         }
 
+        /** @param {PlotData} d @returns {InternalSeries[]} */
         function parseData(d) {
+            var options = requireActive(settings);
             var res = [];
             for (var i = 0; i < d.length; ++i) {
                 var s = extend(true, {}, options.series);
 
-                if (d[i].data != null) {
-                    s.data = d[i].data; // move the data instead of deep-copy
-                    delete d[i].data;
-
-                    extend(true, s, d[i]);
-
-                    d[i].data = s.data;
+                const input = d[i];
+                if (!Array.isArray(input) && input.data != null) {
+                    // Preserve the data reference without deleting a caller's property.
+                    const {data, ...settings} = input;
+                    extend(true, s, settings);
+                    s.data = data;
                 } else {
-                    s.data = d[i];
+                    s.data = input;
                 }
 
                 res.push(s);
@@ -666,6 +693,7 @@ import { plugins } from './plugin-registry.js';
             return res;
         }
 
+        /** @param {PluginOptions} obj @param {Direction} coord */
         function axisNumber(obj, coord) {
             var a = obj[coord + "axis"];
             if (typeof a === "object") {
@@ -691,8 +719,10 @@ import { plugins } from './plugin-registry.js';
         }
 
         // canvas to axis for cartesian axes
+        /** @param {{left:number,top:number}} pos */
         function canvasToCartesianAxisCoords(pos) {
             // return an object with x/y corresponding to all used axes
+            /** @type {Record<string, number>} */
             var res = {},
                 i, axis;
             for (i = 0; i < xaxes.length; ++i) {
@@ -721,6 +751,7 @@ import { plugins } from './plugin-registry.js';
         }
 
         // axis to canvas for cartesian axes
+        /** @param {Record<string,number>} pos */
         function cartesianAxisToCanvasCoords(pos) {
             // get canvas coords from the first pair of x/y found in pos
             var res = {},
@@ -759,7 +790,9 @@ import { plugins } from './plugin-registry.js';
             return res;
         }
 
+        /** @param {InternalAxis[]} axes @param {number} number */
         function getOrCreateAxis(axes, number) {
+            var options = requireActive(settings);
             if (!axes[number - 1]) {
                 axes[number - 1] = /** @type {InternalAxis} */ (/** @type {unknown} */ ({
                     n: number, // save the number for future reference
@@ -771,6 +804,7 @@ import { plugins } from './plugin-registry.js';
             return axes[number - 1];
         }
 
+        /** @param {InternalAxis[]} axes */
         function firstAxis(axes) {
             if (!axes[0]) {
                 throw new Error("missing first axis");
@@ -779,6 +813,7 @@ import { plugins } from './plugin-registry.js';
         }
 
         function fillInSeriesOptions() {
+            var options = requireActive(settings);
             var neededColors = series.length,
                 maxIndex = -1,
                 i;
@@ -881,6 +916,7 @@ import { plugins } from './plugin-registry.js';
             }
         }
 
+        /** @param {InternalSeries[]} prevSeries */
         function processData(prevSeries) {
             var topSentry = Number.POSITIVE_INFINITY,
                 bottomSentry = Number.NEGATIVE_INFINITY,
@@ -888,16 +924,18 @@ import { plugins } from './plugin-registry.js';
                 s, points, ps, val, f, p,
                 data, format;
 
+            /** @param {InternalAxis} axis @param {number} min @param {number} max */
             function updateAxis(axis, min, max) {
-                if (min < axis.datamin && min !== -Infinity) {
+                if (axis.datamin != null && min < axis.datamin && min !== -Infinity) {
                     axis.datamin = min;
                 }
 
-                if (max > axis.datamax && max !== Infinity) {
+                if (axis.datamax != null && max > axis.datamax && max !== Infinity) {
                     axis.datamax = max;
                 }
             }
 
+            /** @param {InternalSeries[]} prevSeries @param {number} i */
             function reusePoints(prevSeries, i) {
                 if (prevSeries && prevSeries[i] && prevSeries[i].datapoints && prevSeries[i].datapoints.points) {
                     return prevSeries[i].datapoints.points;
@@ -908,30 +946,20 @@ import { plugins } from './plugin-registry.js';
 
             allAxes().forEach(function(axis) {
                 // init axis
-                if (axis.options.growOnly !== true) {
+                if (!axis.options.growOnly || axis.datamin == null) {
                     axis.datamin = topSentry;
+                }
+                if (!axis.options.growOnly || axis.datamax == null) {
                     axis.datamax = bottomSentry;
-                } else {
-                    if (axis.datamin === undefined) {
-                        axis.datamin = topSentry;
-                    }
-                    if (axis.datamax === undefined) {
-                        axis.datamax = bottomSentry;
-                    }
                 }
                 axis.used = false;
             });
 
             for (i = 0; i < series.length; ++i) {
                 s = series[i];
-                s.datapoints = {
-                    points: []
-                };
-
-                if (s.datapoints.points.length === 0) {
-                    s.datapoints.points = reusePoints(prevSeries, i);
-                }
-
+                // Raw-data hooks may supply the format and stride before the
+                // default processing pass fills them in.
+                s.datapoints = /** @type {InternalSeries["datapoints"]} */ ({points: reusePoints(prevSeries, i)});
                 executeHooks(hooks.processRawData, [s, s.data, s.datapoints]);
             }
 
@@ -994,7 +1022,7 @@ import { plugins } from './plugin-registry.js';
                     p = data[j];
 
                     var nullify = p == null;
-                    if (!nullify) {
+                    if (p != null) {
                         for (m = 0; m < ps; ++m) {
                             val = p[m];
                             f = format[m];
@@ -1094,15 +1122,10 @@ import { plugins } from './plugin-registry.js';
                 css(placeholder, "position", "relative"); // for positioning labels and overlay
             }
 
-            surface = new Canvas("flot-base", placeholder);
+            base = new Canvas("flot-base", placeholder);
             overlay = new Canvas("flot-overlay", placeholder); // overlay canvas for interactive features
 
-            ctx = surface.context;
-            octx = overlay.context;
-
-            // define which element we're listening for events on
-            eventHolder = overlay.element;
-            unbind(eventHolder);
+            unbind(overlay.element);
 
             // If we're re-using a plot object, shut down the old one
 
@@ -1118,9 +1141,15 @@ import { plugins } from './plugin-registry.js';
         }
 
         function bindEvents() {
-            executeHooks(hooks.bindEvents, [eventHolder]);
+            executeHooks(hooks.bindEvents, [requireActive(overlay).element]);
         }
 
+        /**
+         * @param {string} event
+         * @param {EventListener} handler
+         * @param {HTMLElement} eventHolder
+         * @param {number} priority
+         */
         function addEventHandler(event, handler, eventHolder, priority) {
             var key = eventHolder + event;
             var eventList = eventManager[key] || [];
@@ -1140,18 +1169,26 @@ import { plugins } from './plugin-registry.js';
                 window.clearTimeout(redrawTimeout);
             }
 
-            executeHooks(hooks.shutdown, [eventHolder]);
+            if (overlay) {
+                executeHooks(hooks.shutdown, [overlay.element]);
+            }
         }
 
+        /** @param {InternalAxis} axis */
         function setTransformationHelpers(axis) {
             // set helper functions on the axis, assumes plot area
             // has been computed already
 
+            /** @param {number} x */
             function identity(x) {
                 return x;
             }
 
-            var s, m, t = axis.options.transform || identity,
+            /** @type {number} */
+            var s;
+            /** @type {number} */
+            var m;
+            var t = axis.options.transform || identity,
                 it = axis.options.inverseTransform;
 
             // precompute how much the axis is scaling a point
@@ -1207,7 +1244,9 @@ import { plugins } from './plugin-registry.js';
             }
         }
 
+        /** @param {InternalAxis} axis */
         function measureTickLabels(axis) {
+            var surface = requireActive(base);
             var opts = axis.options,
                 ticks = opts.showTickLabels !== 'none' && axis.ticks ? axis.ticks : [],
                 // Mirror drawAxisLabels: 'major' and 'all' draw every tick;
@@ -1231,8 +1270,8 @@ import { plugins } from './plugin-registry.js';
                     continue;
                 }
 
-                if (typeof t.label === 'object') {
-                    label = t.label.name;
+                if (typeof label === 'object') {
+                    label = label.name;
                 }
 
                 var info = surface.getTextInfo(layer, label, font);
@@ -1245,7 +1284,10 @@ import { plugins } from './plugin-registry.js';
             axis.labelHeight = opts.labelHeight || labelHeight;
         }
 
+        /** @param {InternalAxis} axis */
         function allocateAxisBoxFirstPhase(axis) {
+            var options = requireActive(settings);
+            var surface = requireActive(base);
             // find the bounding box of the axis by looking at label
             // widths/heights and ticks, make room by diminishing the
             // plotOffset; this first phase only looks at one
@@ -1318,51 +1360,39 @@ import { plugins } from './plugin-registry.js';
                 padding += showTicks ? +tickLength : 0;
             }
 
+            // The second layout pass fills in the perpendicular dimension.
+            var box = axis.box = { left: 0, top: 0, width: 0, height: 0, padding: padding };
             if (isXAxis) {
-                lh += padding;
-
+                box.height = lh + padding;
                 if (pos === "bottom") {
-                    plotOffset.bottom += lh + axisMargin;
-                    axis.box = {
-                        top: surface.height - plotOffset.bottom,
-                        height: lh
-                    };
+                    plotOffset.bottom += box.height + axisMargin;
+                    box.top = surface.height - plotOffset.bottom;
                 } else {
-                    axis.box = {
-                        top: plotOffset.top + axisMargin,
-                        height: lh
-                    };
-                    plotOffset.top += lh + axisMargin;
+                    box.top = plotOffset.top + axisMargin;
+                    plotOffset.top += box.height + axisMargin;
                 }
             } else {
-                lw += padding;
-
+                box.width = lw + padding;
                 if (pos === "left") {
-                    axis.box = {
-                        left: plotOffset.left + axisMargin,
-                        width: lw
-                    };
-                    plotOffset.left += lw + axisMargin;
+                    box.left = plotOffset.left + axisMargin;
+                    plotOffset.left += box.width + axisMargin;
                 } else {
-                    plotOffset.right += lw + axisMargin;
-                    axis.box = {
-                        left: surface.width - plotOffset.right,
-                        width: lw
-                    };
+                    plotOffset.right += box.width + axisMargin;
+                    box.left = surface.width - plotOffset.right;
                 }
             }
 
-            // save for future reference
             axis.position = pos;
             axis.tickLength = tickLength;
             axis.showMinorTicks = showMinorTicks;
             axis.showTicks = showTicks;
             axis.gridLines = gridLines;
-            axis.box.padding = padding;
             axis.innermost = innermost;
         }
 
+        /** @param {InternalAxis} axis */
         function allocateAxisBoxSecondPhase(axis) {
+            var surface = requireActive(base);
             // now that all axis boxes have been placed in one
             // dimension, we can set the remaining dimension coordinates
             if (axis.direction === "x") {
@@ -1375,6 +1405,7 @@ import { plugins } from './plugin-registry.js';
         }
 
         function adjustLayoutForThingsStickingOut() {
+            var options = requireActive(settings);
             // possibly adjust plot offset to ensure everything stays
             // inside the canvas and isn't clipped off
 
@@ -1391,7 +1422,10 @@ import { plugins } from './plugin-registry.js';
                 }
             }
 
-            var a, offset = {},
+            /** @type {keyof BorderWidth} */
+            var a;
+            /** @type {Partial<BorderWidth>} */
+            var offset = {},
                 margins = {
                     left: minMargin,
                     right: minMargin,
@@ -1418,9 +1452,7 @@ import { plugins } from './plugin-registry.js';
                 offset[a] = margins[a] - plotOffset[a];
             }
             xaxes.concat(yaxes).forEach(function(axis) {
-                alignAxisWithGrid(axis, offset, function (offset) {
-                    return offset > 0;
-                });
+                alignAxisWithGrid(axis, offset, true);
             });
 
             plotOffset.left = Math.ceil(Math.max(margins.left, plotOffset.left));
@@ -1429,26 +1461,34 @@ import { plugins } from './plugin-registry.js';
             plotOffset.bottom = Math.ceil(Math.max(margins.bottom, plotOffset.bottom));
         }
 
-        function alignAxisWithGrid(axis, offset, isValid) {
+        /**
+         * @param {InternalAxis} axis
+         * @param {Partial<BorderWidth>|number} offset
+         * @param {boolean} [positiveOnly]
+         */
+        function alignAxisWithGrid(axis, offset, positiveOnly) {
+            if (typeof offset === "number") {
+                return;
+            }
+            var pos = axis.position, amount = offset[pos];
+            if (amount == null || (positiveOnly && amount <= 0)) {
+                return;
+            }
+            var delta = Math.ceil(amount);
             if (axis.direction === "x") {
-                if (axis.position === "bottom" && isValid(offset.bottom)) {
-                    axis.box.top -= Math.ceil(offset.bottom);
-                }
-                if (axis.position === "top" && isValid(offset.top)) {
-                    axis.box.top += Math.ceil(offset.top);
-                }
+                axis.box.top += pos === "bottom" ? -delta : delta;
             } else {
-                if (axis.position === "left" && isValid(offset.left)) {
-                    axis.box.left += Math.ceil(offset.left);
-                }
-                if (axis.position === "right" && isValid(offset.right)) {
-                    axis.box.left -= Math.ceil(offset.right);
-                }
+                axis.box.left += pos === "right" ? -delta : delta;
             }
         }
 
+        /** @param {boolean} [autoScale] */
         function setupGrid(autoScale) {
-            var i, a, axes = allAxes(),
+            var options = requireActive(settings);
+            var surface = requireActive(base);
+            /** @type {keyof BorderWidth} */
+            var a;
+            var i, axes = allAxes(),
                 showGrid = options.grid.show;
 
             // Initialize the plot's offset from the edge of the canvas
@@ -1522,9 +1562,7 @@ import { plugins } from './plugin-registry.js';
                     plotOffset[a] += typeof margin === "number" ? margin : (margin[a] || 0);
                 }
                 xaxes.concat(yaxes).forEach(function(axis) {
-                    alignAxisWithGrid(axis, options.grid.margin, function(offset) {
-                        return offset !== undefined && offset !== null;
-                    });
+                    alignAxisWithGrid(axis, options.grid.margin);
                 });
             }
 
@@ -1544,49 +1582,37 @@ import { plugins } from './plugin-registry.js';
             executeHooks(hooks.setupGrid, []);
         }
 
-        function widenMinMax(minimum, maximum) {
-            var min = (minimum === undefined ? null : minimum);
-            var max = (maximum === undefined ? null : maximum);
-            var delta = max - min;
-            if (delta === 0.0) {
-                // degenerate case
+        /** @param {number | null} min @param {number | null} max */
+        function widenMinMax(min, max) {
+            // Keep the historical empty-axis range and widen a single value
+            // on the upper side. A missing endpoint has a zero baseline.
+            if (Number(max) === Number(min)) {
                 var widen = max === 0 ? 1 : 0.01;
-                var wmin = 0;
-                var wminSet = false;
-                if (min == null) {
-                    wmin = -widen;
-                    wminSet = true;
-                }
-
-                // always widen max if we couldn't widen min to ensure we
-                // don't fall into min == max which doesn't work
                 if (max == null || min != null) {
-                    max += widen;
+                    max = Number(max) + widen;
                 }
-
-                if (wminSet) {
-                    min = wmin;
+                if (min == null) {
+                    min = -widen;
                 }
             }
-
-            return {
-                min: min,
-                max: max
-            };
+            return { min, max };
         }
 
+        /** @param {InternalAxis} axis */
         function autoScaleAxis(axis) {
             var opts = axis.options,
-                min = opts.min,
-                max = opts.max,
+                /** @type {number | null} */
+                min = opts.min == null ? null : opts.min,
+                /** @type {number | null} */
+                max = opts.max == null ? null : opts.max,
                 datamin = axis.datamin,
                 datamax = axis.datamax,
                 delta;
 
             switch (opts.autoScale) {
                 case "none":
-                    min = +(opts.min != null ? opts.min : datamin);
-                    max = +(opts.max != null ? opts.max : datamax);
+                    min = Number(min != null ? min : datamin);
+                    max = Number(max != null ? max : datamax);
                     break;
                 case "loose":
                     if (datamin != null && datamax != null) {
@@ -1601,21 +1627,18 @@ import { plugins } from './plugin-registry.js';
                         if (min < 0 && datamin >= 0) {
                             min = 0;
                         }
-                    } else {
-                        min = opts.min;
-                        max = opts.max;
                     }
                     break;
                 case "exact":
-                    min = (datamin != null ? datamin : opts.min);
-                    max = (datamax != null ? datamax : opts.max);
+                    min = datamin != null ? datamin : min;
+                    max = datamax != null ? datamax : max;
                     break;
                 case "sliding-window":
-                    if (datamax > max) {
+                    if (datamax != null && (max == null || datamax > max)) {
                         // move the window to fit the new data,
                         // keeping the axis range constant
                         max = datamax;
-                        min = Math.max(datamax - (opts.windowSize || 100), min);
+                        min = Math.max(datamax - (opts.windowSize || 100), min == null ? -Infinity : min);
                     }
                     break;
             }
@@ -1626,18 +1649,23 @@ import { plugins } from './plugin-registry.js';
 
             // grow loose or grow exact supported
             if (opts.growOnly === true && opts.autoScale !== "none" && opts.autoScale !== "sliding-window") {
-                min = (min < datamin) ? min : (datamin !== null ? datamin : min);
-                max = (max > datamax) ? max : (datamax !== null ? datamax : max);
+                if (datamin != null && (min == null || min > datamin)) {
+                    min = datamin;
+                }
+                if (datamax != null && (max == null || max < datamax)) {
+                    max = datamax;
+                }
             }
 
             axis.autoScaledMin = min;
             axis.autoScaledMax = max;
         }
 
+        /** @param {InternalAxis} axis @param {boolean} [autoScale] */
         function setRange(axis, autoScale) {
             var min = typeof axis.options.min === 'number' ? axis.options.min : axis.min,
                 max = typeof axis.options.max === 'number' ? axis.options.max : axis.max,
-                plotOffset = axis.options.offset;
+                plotOffset = axis.options.offset || {};
 
             if (autoScale) {
                 autoScaleAxis(axis);
@@ -1659,7 +1687,15 @@ import { plugins } from './plugin-registry.js';
             axis.max = saturated.saturate(max);
         }
 
+        /**
+         * @param {number} min
+         * @param {number} max
+         * @param {Direction} direction
+         * @param {unknown} ticks
+         * @param {number} [tickDecimals]
+         */
         function computeValuePrecision (min, max, direction, ticks, tickDecimals) {
+            var surface = requireActive(base);
             var noTicks = fixupNumberOfTicks(direction, surface, ticks);
 
             var delta = saturated.delta(min, max, noTicks),
@@ -1681,6 +1717,12 @@ import { plugins } from './plugin-registry.js';
             return isFinite(dec) ? dec : 0;
         };
 
+        /**
+         * @param {number} min
+         * @param {number} max
+         * @param {number} noTicks
+         * @param {number} [tickDecimals]
+         */
         function computeTickSize (min, max, noTicks, tickDecimals) {
             var delta = saturated.delta(min, max, noTicks),
                 dec = -Math.floor(Math.log(delta) / Math.LN10);
@@ -1711,17 +1753,16 @@ import { plugins } from './plugin-registry.js';
             return size;
         }
 
+        /**
+         * @param {number} min
+         * @param {number} max
+         * @param {Direction} direction
+         * @param {InternalAxisOptions} options
+         * @param {number} [tickDecimals]
+         */
         function getAxisTickSize(min, max, direction, options, tickDecimals) {
-            var noTicks;
-
-            if (typeof options.ticks === "number" && options.ticks > 0) {
-                noTicks = options.ticks;
-            } else {
-            // heuristic based on the model a*sqrt(x) fitted to
-            // some data points that seemed reasonable
-                noTicks = 0.3 * Math.sqrt(direction === "x" ? surface.width : surface.height);
-            }
-
+            var surface = requireActive(base);
+            var noTicks = fixupNumberOfTicks(direction, surface, options.ticks);
             var size = computeTickSize(min, max, noTicks, tickDecimals);
 
             if (options.minTickSize != null && size < options.minTickSize) {
@@ -1731,18 +1772,15 @@ import { plugins } from './plugin-registry.js';
             return options.tickSize || size;
         };
 
+        /** @param {Direction} direction @param {Surface} surface @param {unknown} ticksOption */
         function fixupNumberOfTicks(direction, surface, ticksOption) {
-            var noTicks;
-
             if (typeof ticksOption === "number" && ticksOption > 0) {
-                noTicks = ticksOption;
-            } else {
-                noTicks = 0.3 * Math.sqrt(direction === "x" ? surface.width : surface.height);
+                return ticksOption;
             }
-
-            return noTicks;
+            return 0.3 * Math.sqrt(direction === "x" ? surface.width : surface.height);
         }
 
+        /** @param {InternalAxis} axis */
         function setupTickFormatter(axis) {
             var opts = axis.options;
             if (!axis.tickFormatter) {
@@ -1757,11 +1795,11 @@ import { plugins } from './plugin-registry.js';
             }
         }
 
+        /** @param {InternalAxis} axis */
         function setupTickGeneration(axis) {
+            var surface = requireActive(base);
             var opts = axis.options;
-            var noTicks;
-
-            noTicks = fixupNumberOfTicks(axis.direction, surface, opts.ticks);
+            var noTicks = fixupNumberOfTicks(axis.direction, surface, opts.ticks);
 
             axis.delta = saturated.delta(axis.min, axis.max, noTicks);
             var precision = plot.computeValuePrecision(axis.min, axis.max, axis.direction, noTicks, opts.tickDecimals);
@@ -1827,6 +1865,7 @@ import { plugins } from './plugin-registry.js';
             }
         }
 
+        /** @param {InternalAxis} axis */
         function setMajorTicks(axis) {
             var oticks = axis.options.ticks,
                 ticks = [];
@@ -1863,26 +1902,23 @@ import { plugins } from './plugin-registry.js';
             }
         }
 
+        /**
+         * @param {number} v
+         * @param {string | null} label
+         * @param {InternalAxis} axis
+         * @param {"min"|"max"|"major"} type
+         */
         function newTick(v, label, axis, type) {
-            if (label === null) {
-                switch (type) {
-                    case 'min':
-                    case 'max':
-                        //improving the precision of endpoints
-                        var precision = getEndpointPrecision(v, axis);
-                        label = isFinite(precision) ? axis.tickFormatter(v, axis, precision, plot) : axis.tickFormatter(v, axis, precision, plot);
-                        break;
-                    case 'major':
-                        label = axis.tickFormatter(v, axis, undefined, plot);
-                }
+            if (label != null) {
+                return { v, label };
             }
-            return {
-                v: v,
-                label: label
-            };
+            var precision = type === 'major' ? undefined : getEndpointPrecision(v, axis);
+            return { v, label: axis.tickFormatter(v, axis, precision, plot) };
         }
 
+        /** @param {InternalAxis} axis @param {Tick[]} ticks @param {InternalSeries[]} series */
         function snapRangeToTicks(axis, ticks, series) {
+            /** @type {(series: InternalSeries[]) => boolean} */
             var anyDataInSeries = function(series) {
                 return series.some(e => e.datapoints.points.length > 0);
             }
@@ -1894,6 +1930,7 @@ import { plugins } from './plugin-registry.js';
             }
         }
 
+        /** @param {number} value @param {InternalAxis} axis */
         function getEndpointPrecision(value, axis) {
             var canvas1 = Math.floor(axis.p2c(value)),
                 canvas2 = axis.direction === "x" ? canvas1 + 1 : canvas1 - 1,
@@ -1904,6 +1941,7 @@ import { plugins } from './plugin-registry.js';
             return precision;
         }
 
+        /** @param {InternalAxis} axis @param {InternalSeries[]} series */
         function setEndpointTicks(axis, series) {
             if (isValidEndpointTick(axis, series)) {
                 axis.ticks.unshift(newTick(axis.min, null, axis, 'min'));
@@ -1911,6 +1949,7 @@ import { plugins } from './plugin-registry.js';
             }
         }
 
+        /** @param {InternalAxis} axis @param {InternalSeries[]} series */
         function isValidEndpointTick(axis, series) {
             if (axis.options.showTickLabels === 'endpoints') {
                 return true;
@@ -1924,12 +1963,13 @@ import { plugins } from './plugin-registry.js';
                     });
                 return associatedSeries.length === 0 || notAllBarSeries;
             }
-            if (axis.options.showTickLabels === 'major' || axis.options.showTickLabels === 'none') {
-                return false;
-            }
+            return false;
         }
 
         function draw() {
+            var options = requireActive(settings);
+            var surface = requireActive(base);
+            var ctx = surface.context;
             surface.clear();
             executeHooks(hooks.drawBackground, [ctx]);
 
@@ -1937,7 +1977,7 @@ import { plugins } from './plugin-registry.js';
 
             // draw background, if any
             if (grid.show && grid.backgroundColor) {
-                drawBackground();
+                drawBackground(grid.backgroundColor);
             }
 
             if (grid.show && !grid.aboveData) {
@@ -1965,6 +2005,7 @@ import { plugins } from './plugin-registry.js';
         /**
          * @returns {ExtractedRange}
          */
+        /** @param {PluginOptions} ranges @param {Direction} coord */
         function extractRange(ranges, coord) {
             var axis, from, to, axes = allAxes();
             var key = "";
@@ -2009,19 +2050,24 @@ import { plugins } from './plugin-registry.js';
             };
         }
 
-        function drawBackground() {
+        /** @param {ColorSpec} background */
+        function drawBackground(background) {
+            var ctx = requireActive(base).context;
             ctx.save();
             ctx.translate(plotOffset.left, plotOffset.top);
 
-            ctx.fillStyle = getColorOrGradient(options.grid.backgroundColor, plotHeight, 0, "rgba(255, 255, 255, 0)");
+            ctx.fillStyle = getColorOrGradient(background, plotHeight, 0, "rgba(255, 255, 255, 0)");
             ctx.fillRect(0, 0, plotWidth, plotHeight);
             ctx.restore();
         }
 
         function drawMarkings() {
+            var options = requireActive(settings);
+            var ctx = requireActive(base).context;
             // draw markings
-            var markings = options.grid.markings,
-                axes;
+            var markings = options.grid.markings;
+            /** @type {Record<string, InternalAxis> & Partial<DataRange>} */
+            var axes;
 
             if (markings) {
                 if (typeof markings === 'function') {
@@ -2111,6 +2157,7 @@ import { plugins } from './plugin-registry.js';
             }
         }
 
+        /** @param {InternalAxis} axis */
         function findEdges(axis) {
             var box = axis.box,
                 x = 0,
@@ -2131,11 +2178,15 @@ import { plugins } from './plugin-registry.js';
             };
         };
 
+        /** @param {number} lineWidth @param {number} pos */
         function alignPosition(lineWidth, pos) {
             return ((lineWidth % 2) !== 0) ? Math.floor(pos) + 0.5 : pos;
         };
 
+        /** @param {InternalAxis} axis */
         function drawTickBar(axis) {
+            var options = requireActive(settings);
+            var ctx = requireActive(base).context;
             ctx.lineWidth = 1;
             var edges = findEdges(axis),
                 x = edges.x,
@@ -2146,7 +2197,7 @@ import { plugins } from './plugin-registry.js';
                 var xoff = 0,
                     yoff = 0;
 
-                ctx.strokeStyle = axis.options.color;
+                ctx.strokeStyle = axis.options.color || options.grid.color;
                 ctx.beginPath();
                 if (axis.direction === "x") {
                     xoff = plotWidth + 1;
@@ -2166,7 +2217,10 @@ import { plugins } from './plugin-registry.js';
             }
         };
 
+        /** @param {InternalAxis} axis */
         function drawTickMarks(axis) {
+            var options = requireActive(settings);
+            var ctx = requireActive(base).context;
             var t = axis.tickLength,
                 minorTicks = axis.showMinorTicks,
                 minorTicksNr = MINOR_TICKS_COUNT_CONSTANT,
@@ -2176,7 +2230,7 @@ import { plugins } from './plugin-registry.js';
                 i = 0;
 
             // draw major tick marks
-            ctx.strokeStyle = axis.options.color;
+            ctx.strokeStyle = axis.options.color || options.grid.color;
             ctx.beginPath();
 
             for (i = 0; i < axis.ticks.length; ++i) {
@@ -2257,15 +2311,19 @@ import { plugins } from './plugin-registry.js';
             ctx.stroke();
         };
 
+        /** @param {InternalAxis} axis */
         function drawGridLines(axis) {
+            var options = requireActive(settings);
+            var ctx = requireActive(base).context;
             // check if the line will be overlapped with a border
+            /** @type {(value: number) => boolean} */
             var overlappedWithBorder = function (value) {
                 var bw = options.grid.borderWidth;
                 var overlapsBorder = typeof bw === "object" ? bw[axis.position] > 0 : bw > 0;
                 return overlapsBorder && (value === axis.min || value === axis.max);
             };
 
-            ctx.strokeStyle = options.grid.tickColor;
+            ctx.strokeStyle = options.grid.tickColor || options.grid.color;
             ctx.beginPath();
             var i;
             for (i = 0; i < axis.ticks.length; ++i) {
@@ -2308,6 +2366,8 @@ import { plugins } from './plugin-registry.js';
         };
 
         function drawBorder() {
+            var options = requireActive(settings);
+            var ctx = requireActive(base).context;
             // If either borderWidth or borderColor is an object, then draw the border
             // line by line instead of as one rectangle
             var bw = options.grid.borderWidth,
@@ -2335,49 +2395,38 @@ import { plugins } from './plugin-registry.js';
                     };
                 }
 
-                if (bw.top > 0) {
-                    ctx.strokeStyle = bc.top;
-                    ctx.lineWidth = bw.top;
-                    ctx.beginPath();
-                    ctx.moveTo(0 - bw.left, 0 - bw.top / 2);
-                    ctx.lineTo(plotWidth, 0 - bw.top / 2);
-                    ctx.stroke();
+                /**
+                 * @param {number} width @param {string} color
+                 * @param {number} x1 @param {number} y1
+                 * @param {number} x2 @param {number} y2
+                 */
+                function edge(width, color, x1, y1, x2, y2) {
+                    if (width > 0) {
+                        ctx.strokeStyle = color;
+                        ctx.lineWidth = width;
+                        ctx.beginPath();
+                        ctx.moveTo(x1, y1);
+                        ctx.lineTo(x2, y2);
+                        ctx.stroke();
+                    }
                 }
 
-                if (bw.right > 0) {
-                    ctx.strokeStyle = bc.right;
-                    ctx.lineWidth = bw.right;
-                    ctx.beginPath();
-                    ctx.moveTo(plotWidth + bw.right / 2, 0 - bw.top);
-                    ctx.lineTo(plotWidth + bw.right / 2, plotHeight);
-                    ctx.stroke();
-                }
-
-                if (bw.bottom > 0) {
-                    ctx.strokeStyle = bc.bottom;
-                    ctx.lineWidth = bw.bottom;
-                    ctx.beginPath();
-                    ctx.moveTo(plotWidth + bw.right, plotHeight + bw.bottom / 2);
-                    ctx.lineTo(0, plotHeight + bw.bottom / 2);
-                    ctx.stroke();
-                }
-
-                if (bw.left > 0) {
-                    ctx.strokeStyle = bc.left;
-                    ctx.lineWidth = bw.left;
-                    ctx.beginPath();
-                    ctx.moveTo(0 - bw.left / 2, plotHeight + bw.bottom);
-                    ctx.lineTo(0 - bw.left / 2, 0);
-                    ctx.stroke();
-                }
+                var top = -bw.top / 2, right = plotWidth + bw.right / 2,
+                    bottom = plotHeight + bw.bottom / 2, left = -bw.left / 2;
+                edge(bw.top, bc.top, -bw.left, top, plotWidth, top);
+                edge(bw.right, bc.right, right, -bw.top, right, plotHeight);
+                edge(bw.bottom, bc.bottom, plotWidth + bw.right, bottom, 0, bottom);
+                edge(bw.left, bc.left, left, plotHeight + bw.bottom, left, 0);
             } else {
                 ctx.lineWidth = bw;
-                ctx.strokeStyle = options.grid.borderColor;
+                ctx.strokeStyle = bc;
                 ctx.strokeRect(-bw / 2, -bw / 2, plotWidth + bw, plotHeight + bw);
             }
         };
 
         function drawGrid() {
+            var options = requireActive(settings);
+            var ctx = requireActive(base).context;
             var axes, bw;
 
             ctx.save();
@@ -2414,18 +2463,25 @@ import { plugins } from './plugin-registry.js';
         }
 
         function drawAxisLabels() {
+            var surface = requireActive(base);
             allAxes().forEach(function(axis) {
                 var box = axis.box,
                     legacyStyles = axis.direction + "Axis " + axis.direction + axis.n + "Axis",
                     layer = "flot-" + axis.direction + "-axis flot-" + axis.direction + axis.n + "-axis " + legacyStyles,
                     font = axis.options.font || "flot-tick-label tickLabel",
-                    i, x, y, halign, valign, info,
+                    i, x, y, info,
+                    /** @type {"center" | "right"} */ halign,
+                    /** @type {"bottom" | "middle"} */ valign,
                     margin = 3,
-                    nullBox = {x: NaN, y: NaN, width: NaN, height: NaN}, newLabelBox, labelBoxes = [],
+                    nullBox = {x: NaN, y: NaN, width: NaN, height: NaN}, newLabelBox,
+                    /** @type {LabelBox[]} */ labelBoxes = [],
+                    /** @type {(x11: number, y11: number, x12: number, y12: number,
+                     * x21: number, y21: number, x22: number, y22: number) => boolean} */
                     overlapping = function(x11, y11, x12, y12, x21, y21, x22, y22) {
                         return ((x11 <= x21 && x21 <= x12) || (x21 <= x11 && x11 <= x22)) &&
                                ((y11 <= y21 && y21 <= y12) || (y21 <= y11 && y11 <= y22));
                     },
+                    /** @type {(box: LabelBox, boxes: LabelBox[]) => boolean} */
                     overlapsOtherLabels = function(newLabelBox, previousLabelBoxes) {
                         return previousLabelBoxes.some(function(labelBox) {
                             return overlapping(
@@ -2433,12 +2489,14 @@ import { plugins } from './plugin-registry.js';
                                 labelBox.x, labelBox.y, labelBox.x + labelBox.width, labelBox.y + labelBox.height);
                         });
                     },
+                    /** @type {(tick: Tick, boxes: LabelBox[]) => LabelBox} */
                     drawAxisLabel = function (tick, labelBoxes) {
                         if (!tick || !tick.label || tick.v < axis.min || tick.v > axis.max) {
                             return nullBox;
                         }
 
-                        info = surface.getTextInfo(layer, tick.label, font);
+                        const label = typeof tick.label === "object" ? tick.label.name : tick.label;
+                        info = surface.getTextInfo(layer, label, font);
 
                         if (axis.direction === "x") {
                             halign = "center";
@@ -2466,7 +2524,7 @@ import { plugins } from './plugin-registry.js';
                             return nullBox;
                         }
 
-                        surface.addText(layer, x, y, tick.label, font, null, null, halign, valign);
+                        surface.addText(layer, x, y, label, font, undefined, undefined, halign, valign);
 
                         return newLabelBox;
                     };
@@ -2508,20 +2566,27 @@ import { plugins } from './plugin-registry.js';
             });
         }
 
+        /** @param {InternalSeries} series */
         function drawSeries(series) {
+            var ctx = requireActive(base).context;
             if (series.lines.show) {
-                drawSeriesModule.drawSeriesLines(series, ctx, plotOffset, plotWidth, plotHeight, plot.drawSymbol, getColorOrGradient);
+                drawSeriesModule.drawSeriesLines(series, ctx, plotOffset, plotWidth, plotHeight, plot.drawSymbol || null, getColorOrGradient);
             }
 
             if (series.bars.show) {
-                drawSeriesModule.drawSeriesBars(series, ctx, plotOffset, plotWidth, plotHeight, plot.drawSymbol, getColorOrGradient);
+                drawSeriesModule.drawSeriesBars(series, ctx, plotOffset, plotWidth, plotHeight, plot.drawSymbol || null, getColorOrGradient);
             }
 
             if (series.points.show) {
-                drawSeriesModule.drawSeriesPoints(series, ctx, plotOffset, plotWidth, plotHeight, plot.drawSymbol, getColorOrGradient);
+                drawSeriesModule.drawSeriesPoints(series, ctx, plotOffset, plotWidth, plotHeight, plot.drawSymbol || null, getColorOrGradient);
             }
         }
 
+        /**
+         * @param {InternalSeries} series
+         * @param {boolean} [force]
+         * @param {((value:number)=>boolean)} [isValid]
+         */
         function computeRangeForDataSeries(series, force, isValid) {
             var points = series.datapoints.points,
                 ps = series.datapoints.pointsize,
@@ -2536,22 +2601,19 @@ import { plugins } from './plugin-registry.js';
                 };
 
             for (var j = 0; j < points.length; j += ps) {
-                if (points[j] === null) {
-                    continue;
-                }
-
-                if (typeof (isValid) === 'function' && !isValid(points[j])) {
+                var x = points[j];
+                if (x == null || (isValid && !isValid(x))) {
                     continue;
                 }
 
                 for (var m = 0; m < ps; ++m) {
                     var val = points[j + m],
                         f = format[m];
-                    if (f === null || f === undefined) {
+                    if (!f || val == null) {
                         continue;
                     }
 
-                    if (typeof (isValid) === 'function' && !isValid(val)) {
+                    if (isValid && !isValid(val)) {
                         continue;
                     }
 
@@ -2584,35 +2646,22 @@ import { plugins } from './plugin-registry.js';
             return range;
         };
 
+        /** @param {InternalSeries} series @param {DataRange} range */
         function adjustSeriesDataRange(series, range) {
             if (series.bars.show) {
-                // make sure we got room for the bar on the dancing floor
-                var delta;
-
                 // update bar width if needed
-                var useAbsoluteBarWidth = series.bars.barWidth[1];
+                var useAbsoluteBarWidth = Array.isArray(series.bars.barWidth) && series.bars.barWidth[1];
                 if (series.datapoints && series.datapoints.points && !useAbsoluteBarWidth) {
                     computeBarWidth(series);
                 }
 
-                var barWidth = series.bars.barWidth[0] || series.bars.barWidth;
-                switch (series.bars.align) {
-                    case "left":
-                        delta = 0;
-                        break;
-                    case "right":
-                        delta = -barWidth;
-                        break;
-                    default:
-                        delta = -barWidth / 2;
-                }
-
+                var bounds = barBounds(series.bars);
                 if (series.bars.horizontal) {
-                    range.ymin += delta;
-                    range.ymax += delta + barWidth;
+                    range.ymin += bounds.left;
+                    range.ymax += bounds.right;
                 } else {
-                    range.xmin += delta;
-                    range.xmax += delta + barWidth;
+                    range.xmin += bounds.left;
+                    range.xmax += bounds.right;
                 }
             }
 
@@ -2630,33 +2679,22 @@ import { plugins } from './plugin-registry.js';
             return range;
         };
 
+        /** @param {InternalSeries} series */
         function computeBarWidth(series) {
-            var xValues = [];
-            var pointsize = series.datapoints.pointsize, minDistance = Number.MAX_VALUE;
-
-            if (series.datapoints.points.length <= pointsize) {
-                minDistance = 1;
-            }
-
-            var start = series.bars.horizontal ? 1 : 0;
-            for (let j = start; j < series.datapoints.points.length; j += pointsize) {
-                if (isFinite(series.datapoints.points[j]) && series.datapoints.points[j] !== null) {
-                    xValues.push(series.datapoints.points[j]);
+            var points = series.datapoints.points, ps = series.datapoints.pointsize;
+            /** @type {Set<number>} */
+            var values = new Set();
+            for (let j = series.bars.horizontal ? 1 : 0; j < points.length; j += ps) {
+                var value = points[j];
+                if (value != null && isFinite(value)) {
+                    values.add(value);
                 }
             }
 
-            function onlyUnique(value, index, self) {
-                return self.indexOf(value) === index;
-            }
-
-            xValues = xValues.filter(onlyUnique);
-            xValues.sort(function(a, b) { return a - b });
-
-            for (let j = 1; j < xValues.length; j++) {
-                var distance = Math.abs(xValues[j] - xValues[j - 1]);
-                if (distance < minDistance && isFinite(distance)) {
-                    minDistance = distance;
-                }
+            var sorted = Array.from(values).sort((a, b) => a - b);
+            var minDistance = sorted.length < 2 ? 1 : Number.MAX_VALUE;
+            for (let j = 1; j < sorted.length; j++) {
+                minDistance = Math.min(minDistance, sorted[j] - sorted[j - 1]);
             }
 
             if (typeof series.bars.barWidth === "number") {
@@ -2666,6 +2704,13 @@ import { plugins } from './plugin-registry.js';
             }
         }
 
+        /**
+         * @param {number} mouseX
+         * @param {number} mouseY
+         * @param {SeriesFilter} seriesFilter
+         * @param {number} radius
+         * @param {Distance} [computeDistance]
+         */
         function findNearbyItems(mouseX, mouseY, seriesFilter, radius, computeDistance) {
             var items = findItems(mouseX, mouseY, seriesFilter, radius, computeDistance);
             for (var i = 0; i < series.length; ++i) {
@@ -2685,12 +2730,26 @@ import { plugins } from './plugin-registry.js';
             });
         }
 
+        /**
+         * @param {number} mouseX
+         * @param {number} mouseY
+         * @param {SeriesFilter} seriesFilter
+         * @param {number} radius
+         * @param {Distance} [computeDistance]
+         */
         function findNearbyItem(mouseX, mouseY, seriesFilter, radius, computeDistance) {
             var items = findNearbyItems(mouseX, mouseY, seriesFilter, radius, computeDistance);
             return items[0] !== undefined ? items[0] : null;
         }
 
         // returns the data item the mouse is over/ the cursor is closest to, or null if none is found
+        /**
+         * @param {number} mouseX
+         * @param {number} mouseY
+         * @param {SeriesFilter} seriesFilter
+         * @param {number} radius
+         * @param {Distance} [computeDistance]
+         */
         function findItems(mouseX, mouseY, seriesFilter, radius, computeDistance) {
             var i, foundItems = [],
                 items = [],
@@ -2741,6 +2800,13 @@ import { plugins } from './plugin-registry.js';
             return foundItems;
         }
 
+        /**
+         * @param {InternalSeries} series
+         * @param {number} mouseX
+         * @param {number} mouseY
+         * @param {number} maxDistance
+         * @param {Distance} [computeDistance]
+         */
         function findNearbyPoint (series, mouseX, mouseY, maxDistance, computeDistance) {
             var mx = series.xaxis.c2p(mouseX),
                 my = series.yaxis.c2p(mouseY),
@@ -2770,7 +2836,7 @@ import { plugins } from './plugin-registry.js';
             for (var j = 0; j < points.length; j += ps) {
                 var x = points[j];
                 var y = points[j + 1];
-                if (x == null) {
+                if (x == null || y == null) {
                     continue;
                 }
 
@@ -2796,43 +2862,31 @@ import { plugins } from './plugin-registry.js';
             return found;
         }
 
+        /** @param {InternalSeries} series @param {number} mouseX @param {number} mouseY */
         function findNearbyBar (series, mouseX, mouseY) {
-            var barLeft, barRight,
-                barWidth = series.bars.barWidth[0] || series.bars.barWidth,
+            var bounds = barBounds(series.bars),
                 mx = series.xaxis.c2p(mouseX),
                 my = series.yaxis.c2p(mouseY),
                 points = series.datapoints.points,
                 ps = series.datapoints.pointsize;
 
-            switch (series.bars.align) {
-                case "left":
-                    barLeft = 0;
-                    break;
-                case "right":
-                    barLeft = -barWidth;
-                    break;
-                default:
-                    barLeft = -barWidth / 2;
-            }
-
-            barRight = barLeft + barWidth;
-
-            var fillTowards = series.bars.fillTowards || 0;
-            var defaultBottom = fillTowards > series.yaxis.min ? Math.min(series.yaxis.max, fillTowards) : series.yaxis.min;
-
+            var defaultBottom = barBaseline(series.bars, series.yaxis);
             var foundIndex = -1;
             for (var j = 0; j < points.length; j += ps) {
                 var x = points[j], y = points[j + 1];
-                if (x == null) {
+                if (x == null || y == null) {
                     continue;
                 }
 
-                var bottom = ps === 3 ? points[j + 2] : defaultBottom;
+                var bottom = ps === 3 ? points[j + 2] : null;
+                if (bottom == null) {
+                    bottom = defaultBottom;
+                }
                 // for a bar graph, the cursor must be inside the bar
                 if (series.bars.horizontal
                     ? (mx <= Math.max(bottom, x) && mx >= Math.min(bottom, x) &&
-                        my >= y + barLeft && my <= y + barRight)
-                    : (mx >= x + barLeft && mx <= x + barRight &&
+                        my >= y + bounds.left && my <= y + bounds.right)
+                    : (mx >= x + bounds.left && mx <= x + bounds.right &&
                         my >= Math.min(bottom, y) && my <= Math.max(bottom, y))) {
                     foundIndex = j / ps;
                 }
@@ -2841,87 +2895,48 @@ import { plugins } from './plugin-registry.js';
             return foundIndex;
         }
 
+        /** @param {number} posX @param {number} posY @param {SeriesFilter} seriesFilter */
         function findNearbyInterpolationPoint(posX, posY, seriesFilter) {
-            var i, j, dist, dx, dy, ps,
-                item,
-                smallestDistance = Number.MAX_VALUE;
-
-            for (i = 0; i < series.length; ++i) {
+            var item = null, smallestDistance = Number.MAX_VALUE;
+            for (var i = 0; i < series.length; ++i) {
                 if (!seriesFilter(i)) {
                     continue;
                 }
-                var points = series[i].datapoints.points;
-                ps = series[i].datapoints.pointsize;
 
-                // if the data is coming from positive -> negative, reverse the comparison
-                const comparer = points[points.length - ps] < points[0]
-                    ? function (x1, x2) { return x1 > x2 }
-                    : function (x1, x2) { return x2 > x1 };
-
-                // do not interpolate outside the bounds of the data.
-                if (comparer(posX, points[0])) {
-                    continue;
-                }
-
-                // Find the nearest points, x-wise
-                for (j = ps; j < points.length; j += ps) {
-                    if (comparer(posX, points[j])) {
-                        break;
+                // Only adjacent valid points form a segment. Never interpolate
+                // through a gap, even when the series is in descending order.
+                var s = series[i], points = s.datapoints.points, ps = s.datapoints.pointsize;
+                for (var j = ps; j < points.length; j += ps) {
+                    var x1 = points[j - ps], y1 = points[j - ps + 1],
+                        x2 = points[j], y2 = points[j + 1];
+                    if (x1 == null || y1 == null || x2 == null || y2 == null) {
+                        continue;
                     }
-                }
+                    if (!(x1 <= posX && posX < x2 || x2 < posX && posX <= x1)) {
+                        continue;
+                    }
 
-                // Now Interpolate
-                var y,
-                    p1x = points[j - ps],
-                    p1y = points[j - ps + 1],
-                    p2x = points[j],
-                    p2y = points[j + 1];
-
-                if ((p1x === undefined) || (p2x === undefined) ||
-                    (p1y === undefined) || (p2y === undefined)) {
-                    continue;
-                }
-
-                if (p1x === p2x) {
-                    y = p2y
-                } else {
-                    y = p1y + (p2y - p1y) * (posX - p1x) / (p2x - p1x);
-                }
-
-                posY = y;
-
-                dx = Math.abs(series[i].xaxis.p2c(p2x) - posX);
-                dy = Math.abs(series[i].yaxis.p2c(p2y) - posY);
-                dist = dx * dx + dy * dy;
-
-                if (dist < smallestDistance) {
-                    smallestDistance = dist;
-                    item = [posX, posY, i, j];
+                    var y = y1 + (y2 - y1) * (posX - x1) / (x2 - x1);
+                    var dx = s.xaxis.p2c(x2) - posX;
+                    var dy = s.yaxis.p2c(y2) - y;
+                    var dist = dx * dx + dy * dy;
+                    if (dist < smallestDistance) {
+                        smallestDistance = dist;
+                        item = {
+                            datapoint: [posX, y],
+                            leftPoint: [x1, y1],
+                            rightPoint: [x2, y2],
+                            seriesIndex: i
+                        };
+                    }
+                    break;
                 }
             }
-
-            if (item) {
-                i = item[2];
-                j = item[3];
-                ps = series[i].datapoints.pointsize;
-                points = series[i].datapoints.points;
-                p1x = points[j - ps];
-                p1y = points[j - ps + 1];
-                p2x = points[j];
-                p2y = points[j + 1];
-
-                return {
-                    datapoint: [item[0], item[1]],
-                    leftPoint: [p1x, p1y],
-                    rightPoint: [p2x, p2y],
-                    seriesIndex: i
-                };
-            }
-
-            return null;
+            return item;
         }
 
         function triggerRedrawOverlay() {
+            var options = requireActive(settings);
             var t = options.interaction.redrawOverlayInterval;
             if (t === -1) { // skip event queue
                 drawOverlay();
@@ -2930,25 +2945,32 @@ import { plugins } from './plugin-registry.js';
 
             if (!redrawTimeout) {
                 redrawTimeout = window.setTimeout(function() {
-                    drawOverlay(plot);
+                    drawOverlay();
                 }, t);
             }
         }
 
-        function drawOverlay(plot) {
+        function drawOverlay() {
             redrawTimeout = null;
 
-            if (!octx) {
+            if (!overlay) {
                 return;
             }
             overlay.clear();
-            executeHooks(hooks.drawOverlay, [octx, overlay]);
+            executeHooks(hooks.drawOverlay, [overlay.context, overlay]);
             var event = new CustomEvent('onDrawingDone');
-            plot.getEventHolder().dispatchEvent(event);
+            overlay.element.dispatchEvent(event);
             trigger(plot.getPlaceholder(), 'drawingdone');
         }
 
+        /**
+         * @param {ColorSpec} spec
+         * @param {number | null} bottom
+         * @param {number | null} top
+         * @param {string} defaultColor
+         */
         function getColorOrGradient(spec, bottom, top, defaultColor) {
+            var ctx = requireActive(base).context;
             if (typeof spec === "string") {
                 return spec;
             } else {
@@ -2961,13 +2983,13 @@ import { plugins } from './plugin-registry.js';
                 // default solid color instead. Global isFinite coerces
                 // null → 0 (finite), matching the drawSeriesPoints path
                 // that passes (null, null). Upstream flot/flot#1867.
-                if (!isFinite(top) || !isFinite(bottom)) {
+                if (top == null || bottom == null || !isFinite(top) || !isFinite(bottom)) {
                     return defaultColor;
                 }
                 var gradient = ctx.createLinearGradient(0, top, 0, bottom);
 
                 for (var i = 0, l = spec.colors.length; i < l; ++i) {
-                    var c = spec.colors[i];
+                    let c = spec.colors[i];
                     if (typeof c !== "string") {
                         var co = color.parse(defaultColor);
                         if (c.brightness != null) {
@@ -2978,7 +3000,7 @@ import { plugins } from './plugin-registry.js';
                             co.a *= c.opacity;
                         }
 
-                        c = co.toString();
+                        c = String(co);
                     }
                     gradient.addColorStop(i / (l - 1), c);
                 }
@@ -2987,12 +3009,21 @@ import { plugins } from './plugin-registry.js';
             }
         }
     }
+}
 
-    export var version = "5.1.6";
+    export var version = "5.3.0";
 
-    // The main plot function.
+    /**
+     * @param {HTMLElement|string} placeholder
+     * @param {PlotData} data
+     * @param {PlotOptions} [options]
+     */
     export function plot(placeholder, data, options) {
+        /** @type {HTMLElement | null} */
         var el = typeof placeholder === 'string' ? document.querySelector(placeholder) : placeholder;
+        if (!el) {
+            throw new Error("Invalid plot placeholder: " + placeholder);
+        }
         return new Plot(el, data, options, plugins);
     }
 

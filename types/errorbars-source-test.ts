@@ -1,4 +1,4 @@
-// Internal source contracts, checked by make types-source-strict-files.
+// Internal source contracts, checked by make types-source.
 import { createErrorBarFormat } from "../source/jquery.flot.errorbars.js";
 
 const format = createErrorBarFormat("xy", true, false);
@@ -8,6 +8,12 @@ for (const field of format) {
 	const _numeric: true = field.number;
 	const _required: true = field.required;
 }
+
+// Keep strict null checking enabled for source files. The plugin adapter
+// converts nullable user options before passing them to this helper.
+createErrorBarFormat("xy", undefined, true);
+// @ts-expect-error omit the argument or pass undefined for symmetric bars
+createErrorBarFormat("xy", null, true);
 
 // @ts-expect-error error directions are x, y, or xy
 createErrorBarFormat("yx");

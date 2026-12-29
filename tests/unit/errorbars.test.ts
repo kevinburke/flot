@@ -72,6 +72,45 @@ describe("error-bar formats", () => {
 });
 
 describe("error-bar rendering", () => {
+	it("skips missing coordinates and keeps inverted caps stable on redraw", () => {
+		const lowerCap = vi.fn();
+		const upperCap = vi.fn();
+		const series = {
+			datapoints: { points: [null, 40, 2, 50, 40, 2], pointsize: 3 },
+			xaxis: { min: 0, max: 100, p2c: (v: number) => 100 - v },
+			yaxis: { min: 0, max: 100, p2c: (v: number) => 100 - v },
+			points: {
+				errorbars: "x",
+				radius: 0,
+				lineWidth: 1,
+				xerr: Object.freeze({ err: "x", show: true, lowerCap, upperCap }),
+				yerr: { err: "y", show: false },
+			},
+			color: "black",
+			shadowSize: 0,
+		};
+		const plot = {
+			hooks: { processRawData: [], draw: [] },
+			getData: () => [series],
+			getPlotOffset: () => ({ left: 0, top: 0 }),
+		};
+		const ctx = {
+			save() {},
+			restore() {},
+			translate() {},
+			beginPath() {},
+			moveTo() {},
+			lineTo() {},
+			stroke() {},
+		};
+		plugins.find((plugin) => plugin.name === "errorbars").init(plot);
+		for (let i = 0; i < 2; i++) {
+			plot.hooks.draw[0](plot, ctx);
+		}
+		expect(lowerCap.mock.calls.map((args) => args[1])).toEqual([52, 52]);
+		expect(upperCap.mock.calls.map((args) => args[1])).toEqual([48, 48]);
+	});
+
 	const cases = [
 		["x", false, false, [2], [2, 2, null, null]],
 		["x", true, false, [2, 3], [2, 3, null, null]],

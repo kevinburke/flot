@@ -37,7 +37,7 @@ const options: PlotOptions = {
 		points: { show: true, radius: 3 },
 	},
 	grid: { hoverable: true, clickable: true },
-	legend: { position: "ne", noColumns: 2 },
+	legend: { position: "ne", noColumns: 2, labelFormatter: () => null },
 };
 
 const p: Plot = plot(el, data, options);
@@ -51,9 +51,22 @@ const _height: number = p.height();
 const _axes = p.getAxes();
 const _xAxes = p.getXAxes();
 
+// Optional arguments use undefined when later positions are needed.
+const surface = p.getSurface();
+surface.getTextInfo("ticks", "1");
+surface.getTextInfo("ticks", "1", "tickLabel");
+surface.addText("ticks", 0, 0, "1", {}, undefined, undefined, "center");
+// @ts-expect-error omit width or use undefined
+surface.getTextInfo("ticks", "1", {}, undefined, null);
+// @ts-expect-error omit angle or use undefined
+surface.addText("ticks", 0, 0, "1", {}, null);
+
 // Plugin methods (optional)
 p.highlight?.(0, 0);
 p.pan?.({ left: 10, top: 0 });
+p.smartPan?.({ x: 2, y: 0 }, p.navigationState?.(), undefined, false);
+// @ts-expect-error omit axes or use undefined
+p.smartPan?.({ x: 2, y: 0 }, p.navigationState?.(), null);
 p.setSelection?.({ xaxis: { from: 0, to: 5 } });
 
 // Color helpers
@@ -140,3 +153,43 @@ errorPoints.yerr = { upperCap: (_ctx: CanvasRenderingContext2D, _x: string) => {
 errorPoints.xerr = { radius: "5" };
 // @ts-expect-error showing error bars requires a boolean
 errorPoints.yerr = { show: "true" };
+
+// The standalone pie plugin accepts both scalars and [x, value] pairs.
+plot(
+	el,
+	[
+		{ data: 2, label: "A" },
+		{ data: [[1, 3]], label: "B" },
+	],
+	{
+		series: {
+			pie: {
+				show: true,
+				radius: "auto",
+				label: { formatter: (label, slice) => label + slice.percent.toFixed(1) },
+			},
+		},
+		hooks: { draw: [(chart, ctx) => ctx.clearRect(0, 0, chart.width(), 1)] },
+	},
+);
+plot(el, data, { series: { bars: { barWidth: [86400000, true] } } });
+// @ts-expect-error absolute width requires a boolean flag
+plot(el, data, { series: { bars: { barWidth: [1, "true"] } } });
+// @ts-expect-error pie radii are numeric or auto
+plot(el, data, { series: { pie: { radius: "large" } } });
+// @ts-expect-error the event holder is a DOM element
+p.hooks.bindEvents.push((_plot, holder) => holder.data("plot"));
+
+p.hooks.processRawData.push((_plot, series, _raw, points) => {
+	series.xaxis.p2c(0);
+	const _stride: number | undefined = points.pointsize;
+	// @ts-expect-error the point format can be absent before processing
+	points.format.push({ x: true });
+});
+p.hooks.processDatapoints.push((_plot, series, points) => {
+	const _stride: number = points.pointsize;
+	series.datapoints.format.push({ x: true, computeRange: true });
+});
+p.hooks.drawSeries.push((_plot, ctx, series, index, resolve) => {
+	ctx.fillStyle = resolve(series.color, 0, index, "#000");
+});

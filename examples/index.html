@@ -12,18 +12,6 @@
     }
 
     </style>
-    <script language="javascript" type="text/javascript" src="../../node_modules/jquery/dist/jquery.js"></script>
-	<script language="javascript" type="text/javascript" src="../../dist/jquery.flot.js"></script>
-    <script type="text/javascript">
-
-    $(function() {
-
-        // Add the Flot version string to the footer
-
-        $("#footer").prepend("Flot " + $.plot.version + " &ndash; ");
-    });
-
-    </script>
 </head>
 <body>
 
@@ -33,7 +21,8 @@
 
     <div id="content">
 
-        <p>Here are some examples for <a href="http://www.flotcharts.org">Flot</a>, the Javascript charting library for jQuery:</p>
+        <p>Start with <a href="without-jquery/index.html">an interactive sine wave without jQuery</a>.
+        The other examples use Flot’s optional jQuery adapter.</p>
 
         <h3>Basic Usage</h3>
 
@@ -73,6 +62,7 @@
         <ul>
             <li><a href="symbols/index.html">Using other symbols than circles for points</a> (with symbol plugin)</li>
             <li><a href="threshold/index.html">Thresholding the data</a> (with threshold plugin)</li>
+            <li><a href="fill-types/index.html">Area fill types</a></li>
             <li><a href="stacking/index.html">Stacked charts</a> (with stacking plugin)</li>
             <li><a href="percentiles/index.html">Using filled areas to plot percentiles</a> (with fillbetween plugin)</li>
             <li><a href="tracking/index.html">Tracking curves with crosshair</a> (with crosshair plugin)</li>
@@ -81,12 +71,6 @@
             <li><a href="plot-legend/index.html">Plot Legend</a> </li>
             <li><a href="series-pie/index.html">Pie charts</a> (with pie plugin)</li>
         </ul>
-
-        <br>
-        <p><i>
-                Note that these examples use the non-minified source, so they will not work on older browsers such as Internet Explorer.
-                Use the built source (which comes installed with the NPM package) if you need broader support.
-        </i></p>
 
     </div>
 

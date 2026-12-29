@@ -2,9 +2,10 @@
 
 A JavaScript plotting library for engineering and scientific applications.
 
-This is a maintained fork of [flot/flot](https://github.com/flot/flot), which
-has been unmaintained since 2019. The plotting API and behavior are the same;
-this fork modernizes the build toolchain, test infrastructure, and packaging.
+This maintained fork of [flot/flot](https://github.com/flot/flot) runs
+without jQuery and includes an adapter for existing `$.plot()` applications.
+See the [migration guide](docs/migration.md) for changes to events, plugins
+and time axes.
 
 ## Differences from flot/flot
 
@@ -49,7 +50,7 @@ plot(document.getElementById("placeholder"), data, options);
 Or via `<script>` tag from a CDN:
 
 ```html
-<script src="https://unpkg.com/@kevinburke/flot@5.1.6/dist/flot.min.js"></script>
+<script src="https://unpkg.com/@kevinburke/flot@5.3.0/dist/flot.min.js"></script>
 <script>
   Flot.plot(document.getElementById('placeholder'), data, options);
 </script>
@@ -59,14 +60,14 @@ Or via `<script>` tag from a CDN:
 
 ```html
 <script src="https://unpkg.com/jquery@3/dist/jquery.min.js"></script>
-<script src="https://unpkg.com/@kevinburke/flot@5.1.6/dist/jquery.flot.min.js"></script>
+<script src="https://unpkg.com/@kevinburke/flot@5.3.0/dist/jquery.flot.min.js"></script>
 <script>
   $.plot("#placeholder", data, options);
 </script>
 ```
 
-The jQuery adapter registers `$.plot()`, `$.color`, and `$.fn.plot()` so
-existing code works unchanged.
+The jQuery adapter registers `$.plot()`, `$.color`, and `$.fn.plot()`.
+Retrieve the current plot with `$("#placeholder").data("plot")`.
 
 When using a bundler, import the adapter alongside jQuery:
 
@@ -114,12 +115,46 @@ plot(
 The plot function draws the chart immediately and returns a plot object. See
 the [API reference](docs/API.md) for the full option set.
 
+## TypeScript
+
+Both entry points include declarations. TypeScript can infer plugin hook
+arguments and pie label formatter parameters. Set an absolute bar width with
+a tuple, or use a number for a fraction of the point spacing.
+
+```ts
+import { plot, type PlotOptions } from "@kevinburke/flot";
+
+const options: PlotOptions = {
+	xaxis: { mode: "time", timeBase: "milliseconds" },
+	series: { bars: { show: true, barWidth: [86400000, true] } },
+};
+plot(
+	"#placeholder",
+	[
+		[
+			[0, 2],
+			[172800000, 3],
+		],
+	],
+	options,
+);
+```
+
+See [writing plugins](docs/PLUGINS.md) for typed hooks. Standalone plugins
+such as pie still need to be loaded at runtime.
+
 ## Documentation
 
 - [API reference](docs/API.md)
 - [Plugins](docs/PLUGINS.md)
 - [Interactions](docs/interactions.md)
-- Examples are in the `examples/` directory.
+- [Migrating from upstream Flot](docs/migration.md)
+
+To try the [interactive sine wave](https://github.com/kevinburke/flot/blob/main/examples/without-jquery/index.html) without
+jQuery, run `make build` in a checkout and open
+`examples/without-jquery/index.html` in a browser. For the full gallery,
+including examples that fetch JSON, run `node tests/browser/server.mjs` and
+visit [the example index](http://localhost:4173/examples/index.html).
 
 ## Development
 
@@ -132,10 +167,15 @@ make lint        # run Biome lint + format check
 make format      # auto-format with Biome
 make test        # run unit, browser, and packed-package tests
 make test-package # test exports and declarations from the npm tarball
+make types-source # check all JavaScript source and internal type tests
 make size        # check bundle size budget (brotli)
 make ci          # lint + build + test + size (what CI runs)
 make help        # list all targets
 ```
+
+The source stays in JavaScript. TypeScript checks JSDoc annotations with
+`noImplicitAny`, `noImplicitThis` and `noImplicitReturns` on every file.
+Strict null checking applies to the source, declarations and packed consumer tests.
 
 ## Releasing
 

@@ -15,6 +15,32 @@ describe('CanvasWrapper', function() {
         expect(placeholder.find('.myCanvas')).toBeTruthy();
     });
 
+    it('supports plugins that inherit Canvas and call its constructor', function() {
+        function PluginCanvas(container) {
+            Flot.Canvas.call(this, 'plugin-canvas', container);
+        }
+        PluginCanvas.prototype = Object.create(Flot.Canvas.prototype);
+
+        var canvas = new PluginCanvas(placeholder[0]);
+        canvas.resize(100, 50);
+        expect(canvas.element).toBe(placeholder.find('.plugin-canvas')[0]);
+        expect(canvas.width).toBe(100);
+    });
+
+    it('does not cache a layer if the canvas or SVG root is missing', function() {
+        var canvas = newCanvas(placeholder);
+        canvas.element.remove();
+        expect(function() { canvas.getSVGLayer('ticks'); }).toThrow();
+        expect(canvas.SVGContainer).toBe(null);
+
+        placeholder[0].appendChild(canvas.element);
+        var root = canvas.getSVGLayer('ticks').parentNode;
+        root.remove();
+        expect(function() { canvas.getSVGLayer('labels'); }).toThrow();
+        canvas.SVGContainer.appendChild(root);
+        expect(canvas.getSVGLayer('labels').parentNode).toBe(root);
+    });
+
     it('should reuse an existing canvas with the same class', function() {
         var canvas1 = new Flot.Canvas('myCanvas', placeholder[0]);
         var element1 = placeholder.find('.myCanvas')[0];

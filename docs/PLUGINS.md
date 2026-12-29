@@ -1,4 +1,30 @@
-## Writing plugins ##
+# Writing plugins
+
+Register plugins before creating a plot. The core exports `plugins`, and
+the jQuery adapter exposes the same array at `$.plot.plugins` when used
+with the matching module format. TypeScript projects can use the
+`Plugin` interface to infer the arguments of each built-in hook.
+
+```ts
+import { plugins, type Plugin } from "@kevinburke/flot";
+
+const sizeLogger: Plugin = {
+    name: "sizeLogger",
+    init(chart) {
+        chart.hooks.resize.push((_plot, width, height) => {
+            console.log(width, height);
+        });
+    }
+};
+plugins.push(sizeLogger);
+```
+
+In `processRawData`, a plugin can provide its own point format and stride.
+In `processDatapoints`, Flot has already populated those fields. For a
+DOM listener installed in `bindEvents`, register a matching cleanup
+callback in `shutdown`.
+
+## Using the jQuery adapter
 
 All you need to do to make a new plugin is creating an init function
 and a set of options (if needed), stuffing it into an object and

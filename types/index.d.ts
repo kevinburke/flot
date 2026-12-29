@@ -97,7 +97,8 @@ export interface PointsOptions {
 export interface BarsOptions {
 	show?: boolean;
 	lineWidth?: number;
-	barWidth?: number;
+	/** A spacing multiplier, or [width, true] for absolute axis units. */
+	barWidth?: number | [number, boolean];
 	fill?: boolean | number;
 	fillColor?: string | null;
 	align?: "left" | "right" | "center";
@@ -106,7 +107,59 @@ export interface BarsOptions {
 	[key: string]: unknown;
 }
 
+/** A scalar input supported by the standalone pie plugin. */
+export interface PieSeries {
+	data: number;
+	label?: string;
+	color?: string | number;
+	[key: string]: unknown;
+}
+
+export type PlotData = Array<DataSeries | PieSeries>;
+
+/** A slice after combining small values and computing percentages. */
+export interface PieSlice {
+	data: number[][];
+	label?: string;
+	color: string;
+	/** Percentage on a scale of 0 to 100. */
+	percent: number;
+	/** Angle in radians. */
+	angle: number;
+	startAngle?: number;
+	[key: string]: unknown;
+}
+
+export interface PieOptions {
+	show?: boolean;
+	/** Fraction of available space up to 1, otherwise a pixel radius. */
+	radius?: number | "auto";
+	innerRadius?: number;
+	/** Starting angle in multiples of pi. */
+	startAngle?: number;
+	tilt?: number;
+	shadow?: { left?: number; top?: number; alpha?: number };
+	offset?: { top?: number; left?: number | "auto" };
+	stroke?: { color?: string; width?: number };
+	label?: {
+		show?: boolean | "auto";
+		/**
+		 * Receives an empty string when the label is missing. Returns HTML.
+		 * Escape untrusted labels before including them.
+		 */
+		formatter?: ((label: string, slice: PieSlice) => string) | null;
+		radius?: number;
+		background?: { color?: string | null; opacity?: number };
+		/** Hide labels below this fraction of the total. */
+		threshold?: number;
+	};
+	combine?: { threshold?: number; color?: string | null; label?: string };
+	highlight?: { opacity?: number };
+	[key: string]: unknown;
+}
+
 export interface SeriesOptions {
+	pie?: PieOptions;
 	lines?: LinesOptions;
 	points?: PointsOptions;
 	bars?: BarsOptions;
@@ -142,6 +195,7 @@ export interface AxisOptions {
 	tickLength?: number | "full" | null;
 	alignTicksWithAxis?: number | null;
 	font?: FontOptions | null;
+	timeBase?: "seconds" | "milliseconds" | "microseconds";
 	timezone?: string | null;
 	timeformat?: string | null;
 	twelveHourClock?: boolean;
@@ -191,7 +245,8 @@ export interface Marking {
 
 export interface LegendOptions {
 	show?: boolean;
-	labelFormatter?: ((label: string, series: unknown) => string) | null;
+	/** Missing labels arrive as an empty string. Return null to hide a labeled entry. */
+	labelFormatter?: ((label: string, series: unknown) => string | null) | null;
 	noColumns?: number;
 	position?: "ne" | "nw" | "se" | "sw";
 	margin?: number | [number, number];
@@ -242,7 +297,7 @@ export interface PlotOptions {
 	pan?: PanOptions;
 	selection?: SelectionOptions;
 	colors?: string[];
-	hooks?: Record<string, Array<(...args: unknown[]) => unknown>>;
+	hooks?: Partial<PlotHooks>;
 	interaction?: { redrawOverlayInterval?: number };
 	[key: string]: unknown;
 }
@@ -295,13 +350,13 @@ export interface DataItem {
 export interface Plot {
 	// Data and options
 	getData(): DataSeries[];
-	setData(data: DataSeries | DataSeries[]): void;
+	setData(data: DataSeries | PlotData): void;
 	getOptions(): PlotOptions;
 
 	// Elements
 	getPlaceholder(): HTMLElement;
 	getCanvas(): HTMLCanvasElement;
-	getSurface(): unknown;
+	getSurface(): Canvas;
 	getEventHolder(): HTMLElement;
 	getPlotOffset(): PlotOffset;
 	width(): number;
@@ -348,12 +403,7 @@ export interface Plot {
 
 	// Axis helpers
 	autoScaleAxis(axis: Axis): void;
-	computeRangeForDataSeries(series: DataSeries): {
-		xmin: number;
-		xmax: number;
-		ymin: number;
-		ymax: number;
-	};
+	computeRangeForDataSeries(series: DataSeries): DataRange;
 	adjustSeriesDataRange(series: DataSeries, range: unknown): unknown;
 	computeValuePrecision(min: number, max: number, direction: "x" | "y", noTicks: number): number;
 	computeTickSize(min: number, max: number, noTicks?: number, tickDecimals?: number): number;
@@ -365,7 +415,7 @@ export interface Plot {
 		eventHolder: HTMLElement,
 		priority: number,
 	): void;
-	hooks: Record<string, Array<(...args: unknown[]) => unknown>>;
+	hooks: PlotHooks;
 	drawSymbol?: unknown;
 
 	// Plugin-provided methods (present when the relevant plugin is loaded)
@@ -426,18 +476,113 @@ export interface Plot {
  */
 export function plot(
 	placeholder: HTMLElement | string,
-	data: DataSeries[],
+	data: PlotData,
 	options?: PlotOptions,
 ): Plot;
 
 export const version: string;
 
-export const plugins: Array<{
-	init: (plot: Plot, classes?: unknown) => void;
+/** The raw-data hook runs before Flot supplies the default point format. */
+export interface RawDatapoints {
+	points: Array<number | null>;
+	pointsize?: number;
+	format?: Array<{
+		x?: boolean;
+		y?: boolean;
+		number?: boolean;
+		required?: boolean;
+		computeRange?: boolean;
+		defaultValue?: number | null;
+		[key: string]: unknown;
+	}>;
+}
+
+export interface RawSeries extends SeriesOptions {
+	data: DataPoint[] | number;
+	label?: string;
+	color: string;
+	xaxis: Axis;
+	yaxis: Axis;
+	datapoints: RawDatapoints;
+}
+
+export interface ProcessedSeries extends RawSeries {
+	datapoints: Required<RawDatapoints>;
+}
+
+export interface DataRange {
+	xmin: number;
+	xmax: number;
+	ymin: number;
+	ymax: number;
+}
+
+/** Known hook signatures, open to additional plugin-defined events. */
+export interface PlotHooks {
+	processOptions: Array<(plot: Plot, options: PlotOptions) => void>;
+	processRawData: Array<
+		(plot: Plot, series: RawSeries, data: DataPoint[] | number, datapoints: RawDatapoints) => void
+	>;
+	processDatapoints: Array<
+		(plot: Plot, series: ProcessedSeries, datapoints: Required<RawDatapoints>) => void
+	>;
+	adjustSeriesDataRange: Array<(plot: Plot, series: ProcessedSeries, range: DataRange) => void>;
+	processOffset: Array<(plot: Plot, offset: PlotOffset) => void>;
+	setupGrid: Array<(plot: Plot) => void>;
+	setRange: Array<(plot: Plot, axis: Axis, autoScale?: boolean) => void>;
+	axisReserveSpace: Array<(plot: Plot, axis: Axis) => void>;
+	drawSeries: Array<
+		(
+			plot: Plot,
+			context: CanvasRenderingContext2D,
+			series: ProcessedSeries,
+			index: number,
+			getColorOrGradient: (
+				spec: string | { colors: Array<string | { brightness?: number; opacity?: number }> },
+				bottom: number | null,
+				top: number | null,
+				fallback: string,
+			) => string | CanvasGradient,
+		) => void
+	>;
+	drawAxis: Array<(plot: Plot, axis: Axis, surface: Canvas) => void>;
+	drawBackground: Array<(plot: Plot, context: CanvasRenderingContext2D) => void>;
+	draw: Array<(plot: Plot, context: CanvasRenderingContext2D) => void>;
+	drawOverlay: Array<(plot: Plot, context: CanvasRenderingContext2D, overlay: Canvas) => void>;
+	bindEvents: Array<(plot: Plot, eventHolder: HTMLElement) => void>;
+	shutdown: Array<(plot: Plot, eventHolder: HTMLElement) => void>;
+	resize: Array<(plot: Plot, width: number, height: number) => void>;
+	findNearbyItems: Array<
+		(
+			plot: Plot,
+			mouseX: number,
+			mouseY: number,
+			series: ProcessedSeries[],
+			index: number,
+			radius: number,
+			computeDistance: ((dx: number, dy: number) => number) | undefined,
+			items: Array<{
+				series: ProcessedSeries;
+				seriesIndex: number;
+				dataIndex: number;
+				distance?: number;
+				datapoint: Array<number | null>;
+			}>,
+		) => void
+	>;
+	// Custom hooks have their own parameter lists.
+	[name: string]: Array<{ invoke(...args: unknown[]): unknown }["invoke"]>;
+}
+
+export interface Plugin {
+	// Method syntax allows plugins to depend on extensions to Plot.
+	init(plot: Plot, classes?: { Canvas: typeof Canvas }): void;
 	options?: PlotOptions;
 	name?: string;
 	version?: string;
-}>;
+}
+
+export const plugins: Plugin[];
 
 // ============================================================================
 // Helper exports
@@ -547,7 +692,7 @@ export class Canvas {
 	getTextInfo(
 		layer: string,
 		text: string,
-		font: FontOptions,
+		font?: FontOptions | string,
 		angle?: number,
 		width?: number,
 	): unknown;
@@ -556,7 +701,7 @@ export class Canvas {
 		x: number,
 		y: number,
 		text: string,
-		font: FontOptions,
+		font: FontOptions | string,
 		angle?: number,
 		width?: number,
 		halign?: string,
@@ -567,7 +712,7 @@ export class Canvas {
 		x?: number,
 		y?: number,
 		text?: string,
-		font?: FontOptions,
+		font?: FontOptions | string,
 		angle?: number,
 	): void;
 }

@@ -4,11 +4,19 @@
 	<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
 	<title>Flot Examples: Resizing</title>
 	<link href="../examples.css" rel="stylesheet" type="text/css">
-	<link href="../shared/jquery-ui/jquery-ui.min.css" rel="stylesheet" type="text/css">
+	<style>
+		.demo-container {
+			resize: both;
+			overflow: hidden;
+			min-width: 450px;
+			max-width: 900px;
+			min-height: 250px;
+			max-height: 500px;
+		}
+	</style>
 	<script language="javascript" type="text/javascript" src="../../node_modules/jquery/dist/jquery.js"></script>
 	<script language="javascript" type="text/javascript" src="../../dist/jquery.flot.js"></script>
 	<script language="javascript" type="text/javascript" src="../../dist/plugins/jquery.flot.resize.js"></script>
-    <script language="javascript" type="text/javascript" src="../shared/jquery-ui/jquery-ui.min.js"></script>
 
 	<script type="text/javascript">
 
@@ -22,24 +30,13 @@
 		var d2 = [[0, 3], [4, 8], [8, 5], [9, 13]];
 		var d3 = [[0, 12], [7, 12], null, [7, 2.5], [12, 2.5]];
 
-		var placeholder = $("#placeholder");
-        var plot = $.plot(placeholder, [d1, d2, d3]);
+		const placeholder = document.getElementById("placeholder");
+		$.plot(placeholder, [d1, d2, d3]);
 
-		// The plugin includes a jQuery plugin for adding resize events to any
-		// element.  Add a callback so we can display the placeholder size.
-
-		placeholder.resize(function () {
-			$(".message").text("Placeholder is now "
-				+ $(this).width() + "x" + $(this).height()
-				+ " pixels");
-		});
-
-		$(".demo-container").resizable({
-			maxWidth: 900,
-			maxHeight: 500,
-			minWidth: 450,
-			minHeight: 250
-		});
+		// The plugin redraws the chart. This observer just displays its size.
+		new ResizeObserver(() => {
+			$(".message").text(`Plot size: ${placeholder.clientWidth} × ${placeholder.clientHeight} px`);
+		}).observe(placeholder);
 
 		// Add the Flot version string to the footer
 
@@ -64,7 +61,7 @@
 
 		<p>Sometimes it makes more sense to just let the plot take up the available space. In that case, we need to redraw the plot each time the placeholder changes its size. If you include the resize plugin, this is handled automatically.</p>
 
-		<p>Drag the bottom and right sides of the plot to resize it.</p>
+		<p>Drag the bottom right corner of the plot to resize it.</p>
 
 	</div>
 

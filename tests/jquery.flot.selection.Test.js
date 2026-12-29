@@ -61,6 +61,21 @@ describe("flot selection plugin", function() {
     }
 
     describe ("basic tests", function() {
+        it('restores document handlers when a selection is interrupted', function() {
+            var original = document.onselectstart;
+            var handler = function() { return true; };
+            try {
+                document.onselectstart = handler;
+                var plot = $.plot(placeholder, [[]], options);
+                doDragStart(plot.getEventHolder(), mouseStart);
+                expect(document.onselectstart).not.toBe(handler);
+                plot.shutdown();
+                expect(document.onselectstart).toBe(handler);
+            } finally {
+                document.onselectstart = original;
+            }
+        });
+
         it('should draw the selection rectangle with "fill" option', function(){
 
             options.selection.visualization = "fill";
