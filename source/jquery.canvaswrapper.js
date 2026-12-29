@@ -5,7 +5,7 @@ layers and svg layers.
 
 The Canvas object is a wrapper around an HTML5 canvas tag.
 The constructor Canvas(cls, container) takes as parameters cls,
-the list of classes to apply to the canvas adnd the containter,
+the list of classes to apply to the canvas and the container,
 element onto which to append the canvas. The canvas operations
 don't work unless the canvas is attached to the DOM.
 
@@ -53,6 +53,15 @@ import { width, height } from './helpers.js';
  */
 
 /**
+ * @typedef {typeof canvasMethods & {
+ *   element: HTMLCanvasElement, context: CanvasRenderingContext2D,
+ *   pixelRatio: number, width: number, height: number,
+ *   SVGContainer: HTMLDivElement | null, SVG: Record<string, SVGGElement>,
+ *   _textCache: TextCache
+ * }} CanvasInstance
+ */
+
+/**
  * @param {HTMLElement} container
  * @param {string} cls Space-separated CSS class names to find.
  * @returns {HTMLCanvasElement | null}
@@ -62,12 +71,14 @@ function findCanvas(container, cls) {
     return element instanceof HTMLCanvasElement ? element : null;
 }
 
-class Canvas {
     /**
+     * Keep a function constructor for plugins that use Canvas.call(this, ...).
+     * @constructor
+     * @this {CanvasInstance}
      * @param {string} cls Space-separated CSS class names to apply to the canvas.
      * @param {HTMLElement} container Element to contain the canvas.
      */
-    constructor(cls, container) {
+    function Canvas(cls, container) {
         var element = findCanvas(container, cls);
 
         if (!element) {
@@ -76,17 +87,14 @@ class Canvas {
             element.style.cssText = 'direction:ltr;position:absolute;left:0px;top:0px';
 
             container.appendChild(element);
-
-            // If HTML5 Canvas isn't available, throw
-
-            if (!element.getContext) {
-                throw new Error('Canvas is not available.');
-            }
         }
 
+        var context = element.getContext && element.getContext('2d');
+        if (!context) {
+            throw new Error('Canvas 2D context unavailable.');
+        }
         this.element = element;
-
-        var context = this.context = element.getContext('2d');
+        this.context = context;
         this.pixelRatio = browser.getPixelRatio(context);
 
         // Size the canvas to match the internal dimensions of its container
@@ -96,16 +104,13 @@ class Canvas {
 
         // Collection of HTML div layers for text overlaid onto the canvas
 
-        /** @type {HTMLDivElement | null} */
         this.SVGContainer = null;
-		/** @type {Record<string, SVGGElement>} */
-		this.SVG = {};
+        this.SVG = {};
 
         // Cache of text fragments and metrics, so we can avoid expensively
         // re-calculating them when the plot is re-rendered in a loop.
 
-		/** @type {TextCache} */
-		this._textCache = {};
+        this._textCache = {};
     }
 
     /**
@@ -117,10 +122,11 @@ class Canvas {
     */
 
 	/**
+	 * @this {CanvasInstance}
 	 * @param {number} width Canvas width in pixels.
 	 * @param {number} height Canvas height in pixels.
 	 */
-    resize(width, height) {
+    function resize(width, height) {
         var minSize = 10;
         width = width < minSize ? minSize : width;
         height = height < minSize ? minSize : height;
@@ -139,14 +145,12 @@ class Canvas {
         if (this.width !== width) {
             element.width = width * pixelRatio;
             element.style.width = width + 'px';
-			/** @type {number} */
 			this.width = width;
         }
 
         if (this.height !== height) {
             element.height = height * pixelRatio;
             element.style.height = height + 'px';
-			/** @type {number} */
 			this.height = height;
         }
 
@@ -169,7 +173,8 @@ class Canvas {
 
      Clears the entire canvas area, not including any overlaid HTML text
     */
-    clear() {
+    /** @this {CanvasInstance} */
+    function clear() {
         this.context.clearRect(0, 0, this.width, this.height);
     }
 
@@ -178,7 +183,8 @@ class Canvas {
 
      Finishes rendering the canvas, including managing the text overlay.
     */
-    render() {
+    /** @this {CanvasInstance} */
+    function render() {
         var cache = this._textCache;
 
         // For each text layer, add elements marked as active that haven't
@@ -228,43 +234,47 @@ class Canvas {
     }
 
     /**
-    - getSVGLayer(classes)
-
-     Creates (if necessary) and returns the SVG overlay container.
-     The classes string represents the string of space-separated CSS classes
-     used to uniquely identify the text layer. It return the svg-layer div.
-    */
-	/** @param {string} classes Space-separated CSS class names for the layer. */
-    getSVGLayer(classes) {
-        var layer = this.SVG[classes];
-
-        // Create the SVG layer if it doesn't exist
-
-        if (!layer) {
-            // Create the svg layer container, if it doesn't exist
-
-            var svgElement;
-
-            if (!this.SVGContainer) {
-                this.SVGContainer = document.createElement('div');
-                this.SVGContainer.className = 'flot-svg';
-                this.SVGContainer.style.cssText = 'position:absolute;top:0px;left:0px;height:100%;width:100%;pointer-events:none';
-                this.element.parentNode.appendChild(this.SVGContainer);
-
-                svgElement = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-                svgElement.style.cssText = 'width:100%;height:100%';
-
-                this.SVGContainer.appendChild(svgElement);
-            } else {
-                svgElement = this.SVGContainer.firstChild;
+     * @param {CanvasInstance} canvas
+     * @returns {SVGSVGElement} The shared SVG root for this canvas.
+     */
+    function getSVGRoot(canvas) {
+        if (canvas.SVGContainer) {
+            var root = canvas.SVGContainer.firstElementChild;
+            if (!(root instanceof SVGSVGElement)) {
+                throw new Error('Missing canvas SVG root.');
             }
+            return root;
+        }
 
+        var parent = canvas.element.parentNode;
+        if (!parent) {
+            throw new Error('Cannot add SVG to a detached canvas.');
+        }
+
+        var container = document.createElement('div');
+        container.className = 'flot-svg';
+        container.style.cssText = 'position:absolute;top:0px;left:0px;height:100%;width:100%;pointer-events:none';
+        var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.style.cssText = 'width:100%;height:100%';
+        container.appendChild(svg);
+        parent.appendChild(container);
+        canvas.SVGContainer = container;
+        return svg;
+    }
+
+    /**
+     * @this {CanvasInstance}
+     * @param {string} classes Space-separated CSS class names for the layer.
+     * @returns {SVGGElement} The SVG group for this text layer.
+     */
+    function getSVGLayer(classes) {
+        var layer = this.SVG[classes];
+        if (!layer) {
+            var svgElement = getSVGRoot(this);
             layer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
             layer.setAttribute('class', classes);
             layer.style.cssText = 'position:absolute;top:0px;left:0px;bottom:0px;right:0px';
-            if (svgElement) {
-                svgElement.appendChild(layer);
-            }
+            svgElement.appendChild(layer);
             this.SVG[classes] = layer;
         }
 
@@ -314,13 +324,14 @@ class Canvas {
      The method returns a text info object.
     */
 	/**
+	 * @this {CanvasInstance}
 	 * @param {string} layer CSS classes identifying the text layer.
 	 * @param {CanvasText} text Text to measure.
-	 * @param {CanvasFont} font CSS classes or a font specification.
+	 * @param {CanvasFont} [font] CSS classes or a font specification.
 	 * @param {number} [angle] Rotation angle in degrees.
 	 * @param {number} [width] Maximum text width in pixels.
 	 */
-    getTextInfo(layer, text, font, angle, width) {
+    function getTextInfo(layer, text, font = '', angle, width) {
         var textStyle, styleKey, fill, layerCache, styleCache, info;
 
         // Cast the value to a string, in case we were given a number or such
@@ -424,6 +435,7 @@ class Canvas {
      and text is the string to draw
     */
 	/**
+	 * @this {CanvasInstance}
 	 * @param {string} layer CSS classes identifying the text layer.
 	 * @param {number} x Horizontal position in pixels.
 	 * @param {number} y Vertical position in pixels.
@@ -435,7 +447,7 @@ class Canvas {
 	 * @param {'top' | 'middle' | 'bottom'} [valign] Vertical alignment.
 	 * @param {SVGTransform[]} [transforms] SVG transforms to apply to the text.
 	 */
-    addText(layer, x, y, text, font, angle, width, halign, valign, transforms) {
+    function addText(layer, x, y, text, font, angle, width, halign, valign, transforms) {
 		var textString = '' + text,
 			info = this.getTextInfo(layer, textString, font, angle, width),
             positions = info.positions;
@@ -513,7 +525,7 @@ class Canvas {
         // Move the element to its final position within the container
         position.element.setAttributeNS(null, 'x', String(x));
         position.element.setAttributeNS(null, 'y', String(y));
-        position.element.style.textAlign = halign;
+        position.element.style.textAlign = halign || '';
         // update the transforms
         updateTransforms(position.element, transforms);
     }
@@ -537,6 +549,7 @@ class Canvas {
       classes or a font-spec object, defining the text's font and style.
      */
 	/**
+	 * @this {CanvasInstance}
 	 * @param {string} layer CSS classes identifying the text layer.
 	 * @param {number} [x] Horizontal position in pixels.
 	 * @param {number} [y] Vertical position in pixels.
@@ -544,10 +557,9 @@ class Canvas {
 	 * @param {CanvasFont} [font] CSS classes or a font specification.
 	 * @param {number} [angle] Rotation angle in degrees.
 	 */
-    removeText(layer, x, y, text, font, angle) {
+    function removeText(layer, x, y, text, font, angle) {
 		/** @type {TextInfo} */
 		var info;
-		var htmlYCoord;
 		/** @type {TextPosition[]} */
 		var positions;
         if (text == null) {
@@ -569,11 +581,11 @@ class Canvas {
                     }
                 }
             }
-        } else {
+        } else if (x != null && y != null) {
             info = this.getTextInfo(layer, text, font, angle);
+            var htmlYCoord = y + 0.75 * info.height;
             positions = info.positions;
-			positions.forEach(/** @param {TextPosition} position */ function(position) {
-                htmlYCoord = y + 0.75 * info.height;
+            positions.forEach(/** @param {TextPosition} position */ function(position) {
                 if (position.x === x && position.y === htmlYCoord && position.text === String(text)) {
                     position.active = false;
                 }
@@ -589,7 +601,8 @@ class Canvas {
      Use this function before plot.setupGrid() and plot.draw() if the plot just
      became visible or the styles changed.
     */
-    clearCache() {
+    /** @this {CanvasInstance} */
+    function clearCache() {
         var cache = this._textCache;
         for (var layerKey of Object.keys(cache)) {
             var layer = this.getSVGLayer(layerKey);
@@ -598,8 +611,6 @@ class Canvas {
 
         this._textCache = {};
     }
-
-}
 
 /**
  * @param {SVGTextElement} element Text element to transform.
@@ -651,4 +662,10 @@ function generateKey(text) {
     return text.replace(/\d/g, '0');
 }
 
-export { Canvas };
+const canvasMethods = { resize, clear, render, getSVGLayer, getTextInfo, addText, removeText, clearCache };
+Object.assign(Canvas.prototype, canvasMethods);
+
+// TypeScript needs an explicit construct signature for a function constructor.
+/** @typedef {new (...args: Parameters<typeof Canvas>) => CanvasInstance} CanvasConstructor */
+const CanvasConstructor = /** @type {typeof Canvas & CanvasConstructor} */ (Canvas);
+export { CanvasConstructor as Canvas };

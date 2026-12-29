@@ -15,8 +15,19 @@ For earlier upstream history, see the [flot/flot repository](https://github.com/
   absolute and relative bar widths, time units and plugin hooks. Test the
   declarations through both ES module and CommonJS package entry points.
 
+### Changed
+
+- Use `undefined` for omitted navigation arguments. Event handlers that check
+  for `null` when panning all axes or using the default wheel zoom amount
+  should also accept `undefined`.
+
 ### Fixed
 
+- Pass an empty string to legend and pie formatters for missing labels.
+  A legend formatter can return `null` without breaking pie labels.
+- Reset both ends of each selected axis when recentering so the next zoom
+  uses the full range. Allow `plot.recenter()` without arguments.
+- Report missing canvas contexts and SVG roots before caching text layers.
 - Fix a crash when drawing overlays synchronously with
   `interaction.redrawOverlayInterval: -1`.
 - Read series settings without temporarily deleting the caller's `data`

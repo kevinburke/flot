@@ -91,7 +91,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
     /**
      * @template T
      * @typedef {{series: {pie: T}, grid: {show: boolean, hoverable: boolean, clickable: boolean, autoHighlight: boolean},
-     *   legend: {show: boolean, position: string, labelFormatter?: (label: string, slice: PieSlice) => string}}} Options
+     *   legend: {show: boolean, position: string, labelFormatter?: (label: string, slice: PieSlice) => string | null}}} Options
      */
     /**
      * @typedef {Object} PiePlot
@@ -533,12 +533,11 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
                         }
 
                         // format label text
-                        var lf = options.legend.labelFormatter, text, plf = options.series.pie.label.formatter;
+                        var lf = options.legend.labelFormatter, plf = options.series.pie.label.formatter;
+                        var text = slice.label == null ? '' : slice.label;
 
                         if (lf) {
-                            text = lf(slice.label, slice);
-                        } else {
-                            text = slice.label;
+                            text = lf(text, slice) || '';
                         }
 
                         if (plf) {

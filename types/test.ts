@@ -37,7 +37,7 @@ const options: PlotOptions = {
 		points: { show: true, radius: 3 },
 	},
 	grid: { hoverable: true, clickable: true },
-	legend: { position: "ne", noColumns: 2 },
+	legend: { position: "ne", noColumns: 2, labelFormatter: () => null },
 };
 
 const p: Plot = plot(el, data, options);
@@ -51,9 +51,22 @@ const _height: number = p.height();
 const _axes = p.getAxes();
 const _xAxes = p.getXAxes();
 
+// Optional arguments use undefined when later positions are needed.
+const surface = p.getSurface();
+surface.getTextInfo("ticks", "1");
+surface.getTextInfo("ticks", "1", "tickLabel");
+surface.addText("ticks", 0, 0, "1", {}, undefined, undefined, "center");
+// @ts-expect-error omit width or use undefined
+surface.getTextInfo("ticks", "1", {}, undefined, null);
+// @ts-expect-error omit angle or use undefined
+surface.addText("ticks", 0, 0, "1", {}, null);
+
 // Plugin methods (optional)
 p.highlight?.(0, 0);
 p.pan?.({ left: 10, top: 0 });
+p.smartPan?.({ x: 2, y: 0 }, p.navigationState?.(), undefined, false);
+// @ts-expect-error omit axes or use undefined
+p.smartPan?.({ x: 2, y: 0 }, p.navigationState?.(), null);
 p.setSelection?.({ xaxis: { from: 0, to: 5 } });
 
 // Color helpers

@@ -127,7 +127,7 @@ import { bind, unbind, trigger, css } from './helpers.js';
  * @property {boolean} plotPan
  * @property {AxisRange} panRange
  * @property {AxisRange} zoomRange
- * @property {{ below?: number, above?: number }} offset
+ * @property {{ below: number, above: number }} offset
  */
 
 /**
@@ -165,11 +165,11 @@ import { bind, unbind, trigger, css } from './helpers.js';
  *   & Record<string, NavigationAxisState | number | boolean>} NavigationState
  */
 
-/** @typedef {{ amount?: number | null, center?: PlotPoint, axes?: AxisCollection, preventEvent?: boolean }} ZoomArguments */
-/** @typedef {{ left: number, top: number, axes?: AxisCollection | null, preventEvent?: boolean }} PanArguments */
-/** @typedef {{ axes?: AxisCollection | null }} RecenterArguments */
+/** @typedef {{ amount?: number, center?: PlotPoint, axes?: AxisCollection, preventEvent?: boolean }} ZoomArguments */
+/** @typedef {{ left: number, top: number, axes?: AxisCollection, preventEvent?: boolean }} PanArguments */
+/** @typedef {{ axes?: AxisCollection }} RecenterArguments */
 /** @typedef {{ start: PixelDelta, end: PixelDelta | false }} PanHint */
-/** @typedef {((delta: PixelDelta, initialState: NavigationState, panAxes?: AxisCollection | null, preventEvent?: boolean, smartLock?: boolean) => void) & { end: () => void }} SmartPan */
+/** @typedef {((delta: PixelDelta, initialState: NavigationState, panAxes?: AxisCollection, preventEvent?: boolean, smartLock?: boolean) => void) & { end: () => void }} SmartPan */
 
 /**
  * @typedef {Object} NavigationPlot
@@ -189,7 +189,7 @@ import { bind, unbind, trigger, css } from './helpers.js';
  * @property {(args?: ZoomArguments) => void} zoom
  * @property {(args?: ZoomArguments) => void} zoomOut
  * @property {(args: PanArguments) => void} pan
- * @property {(args: RecenterArguments) => void} recenter
+ * @property {(args?: RecenterArguments) => void} recenter
  * @property {SmartPan} smartPan
  * @property {(startPageX?: number, startPageY?: number) => NavigationState} navigationState
  * @property {(touchPointX: number, touchPointY: number) => NavigationAxis[]} getTouchedAxis
@@ -248,8 +248,8 @@ import { bind, unbind, trigger, css } from './helpers.js';
 
     /** @param {NavigationPlot} plot @param {NavigationOptions} options */
     function initNevigation(plot, options) {
-        /** @type {NavigationAxis[] | null | undefined} */
-        var panAxes = null;
+        /** @type {NavigationAxis[] | undefined} */
+        var panAxes;
         /** @type {HTMLElement} */
         var navigationEventHolder;
         var canDrag = false;
@@ -257,7 +257,7 @@ import { bind, unbind, trigger, css } from './helpers.js';
             smartPanLock = options.pan.mode === 'smartLock',
             useSmartPan = smartPanLock || options.pan.mode === 'smart';
 
-        /** @param {MouseEvent} e @param {boolean} zoomOut @param {number | null} amount */
+        /** @param {MouseEvent} e @param {boolean} zoomOut @param {number} [amount] */
         function onZoomClick(e, zoomOut, amount) {
             var page = browser.getPageXY(e);
 
@@ -265,24 +265,12 @@ import { bind, unbind, trigger, css } from './helpers.js';
             c.left = page.X - c.left;
             c.top = page.Y - c.top;
 
-            var axes = plot.getTouchedAxis(page.X, page.Y);
-
-            if (axes.length === 0) {
-                axes = undefined;
-            }
-
+            var touched = plot.getTouchedAxis(page.X, page.Y);
+            var args = { center: c, axes: touched.length ? touched : undefined, amount: amount };
             if (zoomOut) {
-                plot.zoomOut({
-                    center: c,
-                    axes: axes,
-                    amount: amount
-                });
+                plot.zoomOut(args);
             } else {
-                plot.zoom({
-                    center: c,
-                    axes: axes,
-                    amount: amount
-                });
+                plot.zoom(args);
             }
         }
 
@@ -304,9 +292,8 @@ import { bind, unbind, trigger, css } from './helpers.js';
             var delta = -e.deltaY;
             var maxAbsoluteDeltaOnMac = 1,
                 isMacScroll = Math.abs(e.deltaY) <= maxAbsoluteDeltaOnMac,
-                defaultNonMacScrollAmount = null,
                 macMagicRatio = 50,
-                amount = isMacScroll ? 1 + Math.abs(e.deltaY) / macMagicRatio : defaultNonMacScrollAmount;
+                amount = isMacScroll ? 1 + Math.abs(e.deltaY) / macMagicRatio : undefined;
 
             if (isPanAction) {
                 onDragEnd(e);
@@ -365,6 +352,24 @@ import { bind, unbind, trigger, css } from './helpers.js';
             }
         }
 
+        /** @param {{ X: number, Y: number }} page */
+        function panTo(page) {
+            if (useSmartPan) {
+                plot.smartPan({
+                    x: plotState.startPageX - page.X,
+                    y: plotState.startPageY - page.Y
+                }, plotState, panAxes, false, smartPanLock);
+            } else if (useManualPan) {
+                plot.pan({
+                    left: prevDragPosition.x - page.X,
+                    top: prevDragPosition.y - page.Y,
+                    axes: panAxes
+                });
+                prevDragPosition.x = page.X;
+                prevDragPosition.y = page.Y;
+            }
+        }
+
         /** @param {MouseEvent} e */
         function onDrag(e) {
             if (!isPanAction) {
@@ -373,47 +378,14 @@ import { bind, unbind, trigger, css } from './helpers.js';
 
             var page = browser.getPageXY(e);
             var frameRate = plot.getOptions().pan.frameRate;
-
             if (frameRate === -1) {
-                if (useSmartPan) {
-                    plot.smartPan({
-                        x: plotState.startPageX - page.X,
-                        y: plotState.startPageY - page.Y
-                    }, plotState, panAxes, false, smartPanLock);
-                } else if (useManualPan) {
-                    plot.pan({
-                        left: prevDragPosition.x - page.X,
-                        top: prevDragPosition.y - page.Y,
-                        axes: panAxes
-                    });
-                    prevDragPosition.x = page.X;
-                    prevDragPosition.y = page.Y;
-                }
-                return;
+                panTo(page);
+            } else if (!panTimeout && frameRate) {
+                panTimeout = window.setTimeout(function() {
+                    panTo(page);
+                    panTimeout = null;
+                }, 1000 / frameRate);
             }
-
-            if (panTimeout || !frameRate) {
-                return;
-            }
-
-            panTimeout = window.setTimeout(function() {
-                if (useSmartPan) {
-                    plot.smartPan({
-                        x: plotState.startPageX - page.X,
-                        y: plotState.startPageY - page.Y
-                    }, plotState, panAxes, false, smartPanLock);
-                } else if (useManualPan) {
-                    plot.pan({
-                        left: prevDragPosition.x - page.X,
-                        top: prevDragPosition.y - page.Y,
-                        axes: panAxes
-                    });
-                    prevDragPosition.x = page.X;
-                    prevDragPosition.y = page.Y;
-                }
-
-                panTimeout = null;
-            }, 1 / frameRate * 1000);
         }
 
         /** @param {MouseEvent} e */
@@ -432,18 +404,10 @@ import { bind, unbind, trigger, css } from './helpers.js';
 
             css(plot.getPlaceholder(), 'cursor', prevCursor);
 
+            panTo(page);
             if (useSmartPan) {
-                plot.smartPan({
-                    x: plotState.startPageX - page.X,
-                    y: plotState.startPageY - page.Y
-                }, plotState, panAxes, false, smartPanLock);
                 plot.smartPan.end();
             } else if (useManualPan) {
-                plot.pan({
-                    left: prevDragPosition.x - page.X,
-                    top: prevDragPosition.y - page.Y,
-                    axes: panAxes
-                });
                 prevDragPosition.x = 0;
                 prevDragPosition.y = 0;
             }
@@ -463,7 +427,7 @@ import { bind, unbind, trigger, css } from './helpers.js';
 
             var axes = plot.getTouchedAxis(e.clientX, e.clientY);
 
-            plot.recenter({ axes: axes[0] ? axes : null });
+            plot.recenter({ axes: axes.length ? axes : undefined });
 
             if (axes[0]) {
                 trigger(plot.getPlaceholder(), 're-center', { axisTouched: axes[0] });
@@ -614,11 +578,11 @@ import { bind, unbind, trigger, css } from './helpers.js';
                 // test for zoom limits zoomRange: [min,max]
                 if (opts.zoomRange) {
                     // zoomed in too far
-                    if (max - min < opts.zoomRange[0]) {
+                    if (opts.zoomRange[0] !== undefined && max - min < opts.zoomRange[0]) {
                         return;
                     }
                     // zoomed out to far
-                    if (max - min > opts.zoomRange[1]) {
+                    if (opts.zoomRange[1] !== undefined && max - min > opts.zoomRange[1]) {
                         return;
                     }
                 }
@@ -709,19 +673,11 @@ import { bind, unbind, trigger, css } from './helpers.js';
             }
         };
 
-        /** @param {RecenterArguments} args */
-        plot.recenter = function(args) {
+        /** @param {RecenterArguments} [args] */
+        plot.recenter = function(args = {}) {
             var recenterAxes = args.axes || plot.getAxes();
             Object.values(recenterAxes).forEach(function(axis) {
-                if (args.axes) {
-                    if (axis.direction === 'x') {
-                        axis.options.offset = { below: 0 };
-                    } else if (axis.direction === 'y') {
-                        axis.options.offset = { above: 0 };
-                    }
-                } else {
-                    axis.options.offset = { below: 0, above: 0 };
-                }
+                axis.options.offset = { below: 0, above: 0 };
             });
             plot.setupGrid(true);
             plot.draw();
@@ -793,7 +749,7 @@ import { bind, unbind, trigger, css } from './helpers.js';
         /**
          * @param {PixelDelta} delta
          * @param {NavigationState} initialState
-         * @param {AxisCollection | null} [panAxes]
+         * @param {AxisCollection} [panAxes]
          * @param {boolean} [preventEvent]
          * @param {boolean} [smartLock]
          */

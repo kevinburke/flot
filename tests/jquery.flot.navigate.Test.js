@@ -27,6 +27,19 @@ describe("flot navigate plugin", function () {
     });
 
     describe('zoom', function () {
+        it('zooms both ends of an axis after recentering that axis', function () {
+            plot = $.plot(placeholder, [[[0, 0], [10, 10]]], options);
+            var x = plot.getXAxes()[0], y = plot.getYAxes()[0];
+            plot.recenter({ axes: [x, y] });
+            plot.zoom({ amount: 2 });
+            expect(x.max - x.min).toBeCloseTo(5, 6);
+            expect(y.max - y.min).toBeCloseTo(5, 6);
+
+            plot.recenter();
+            expect(x.max - x.min).toBeCloseTo(10, 6);
+            expect(y.max - y.min).toBeCloseTo(10, 6);
+        });
+
         it('uses the provided amount', function () {
             var xaxis, yaxis;
 

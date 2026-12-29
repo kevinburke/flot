@@ -129,7 +129,7 @@ import { plugins } from './plugin-registry.js';
 /** @typedef {import("../types/index.js").PlotData} PlotData */
 /** @typedef {import("../types/index.js").PlotOptions} PlotOptions */
 /** @typedef {import("./jquery.flot.drawSeries.js").ColorSpec} ColorSpec */
-/** @typedef {Canvas} Surface */
+/** @typedef {InstanceType<typeof Canvas>} Surface */
 /** @typedef {"x" | "y"} Direction */
 /** @typedef {{v: number, label: string | {name: string}}} Tick */
 /** @typedef {{x: number, y: number, width: number, height: number}} LabelBox */

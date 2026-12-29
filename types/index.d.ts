@@ -143,7 +143,10 @@ export interface PieOptions {
 	stroke?: { color?: string; width?: number };
 	label?: {
 		show?: boolean | "auto";
-		/** Returns HTML. Escape untrusted labels before including them. */
+		/**
+		 * Receives an empty string when the label is missing. Returns HTML.
+		 * Escape untrusted labels before including them.
+		 */
 		formatter?: ((label: string, slice: PieSlice) => string) | null;
 		radius?: number;
 		background?: { color?: string | null; opacity?: number };
@@ -242,7 +245,8 @@ export interface Marking {
 
 export interface LegendOptions {
 	show?: boolean;
-	labelFormatter?: ((label: string, series: unknown) => string) | null;
+	/** Missing labels arrive as an empty string. Return null to hide a labeled entry. */
+	labelFormatter?: ((label: string, series: unknown) => string | null) | null;
 	noColumns?: number;
 	position?: "ne" | "nw" | "se" | "sw";
 	margin?: number | [number, number];
@@ -571,7 +575,8 @@ export interface PlotHooks {
 }
 
 export interface Plugin {
-	init: (plot: Plot, classes?: { Canvas: typeof Canvas }) => void;
+	// Method syntax allows plugins to depend on extensions to Plot.
+	init(plot: Plot, classes?: { Canvas: typeof Canvas }): void;
 	options?: PlotOptions;
 	name?: string;
 	version?: string;
@@ -687,7 +692,7 @@ export class Canvas {
 	getTextInfo(
 		layer: string,
 		text: string,
-		font: FontOptions,
+		font?: FontOptions | string,
 		angle?: number,
 		width?: number,
 	): unknown;
@@ -696,7 +701,7 @@ export class Canvas {
 		x: number,
 		y: number,
 		text: string,
-		font: FontOptions,
+		font: FontOptions | string,
 		angle?: number,
 		width?: number,
 		halign?: string,
@@ -707,7 +712,7 @@ export class Canvas {
 		x?: number,
 		y?: number,
 		text?: string,
-		font?: FontOptions,
+		font?: FontOptions | string,
 		angle?: number,
 	): void;
 }

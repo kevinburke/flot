@@ -8,7 +8,7 @@ import { plugins } from './plugin-registry.js';
         legend: {
             show: false,
             noColumns: 1,
-            labelFormatter: null, // fn: string -> string
+            labelFormatter: null, // fn: string -> string or null
             container: null, // container (as jQuery object) to put legend in, null means default on top of graph
             position: 'ne', // position of default legend container within plot
             margin: 5, // distance from grid edge to default legend container within plot
@@ -366,7 +366,8 @@ import { plugins } from './plugin-registry.js';
 	function getLegendEntries(series, labelFormatter, sorted) {
         var lf = labelFormatter,
 			legendEntries = series.reduce(/** @param {any[]} validEntries @param {any} s @param {number} i */ function(validEntries, s, i) {
-                var labelEval = (lf ? lf(s.label, s) : s.label)
+                var label = s.label == null ? '' : s.label;
+                var labelEval = lf ? lf(label, s) : label;
                 if (s.hasOwnProperty("label") ? labelEval : true) {
                     var entry = {
                         label: labelEval || 'Plot ' + (i + 1),

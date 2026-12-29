@@ -416,6 +416,21 @@ describe("flot touch navigate plugin", function () {
         expect(yaxis.max).toBeCloseTo(initialYmax + (canvasCoords[0].y - canvasCoords[1].y), 6);
       });
 
+      it('passes undefined for unconstrained smart pan axes', function() {
+        options.pan.touchMode = 'smart';
+        plot = $.plot(placeholder, [[[0, 0], [10, 10]]], options);
+        var eventHolder = plot.getEventHolder();
+        var received = [];
+        placeholder.on('plotpan', function(event, chart, delta, axes) {
+            received.push(axes);
+        });
+        simulate.touchstart(eventHolder, 100, 100);
+        simulate.touchmove(eventHolder, 200, 100);
+        simulateTouchEvent([], eventHolder, 'touchend');
+        expect(received.length).toBeGreaterThan(0);
+        expect(received[0]).toBe(undefined);
+      });
+
       it('should snap horizontal drag to x direction in smart pan mode', function() {
         var oldTouchMode = options.pan.touchMode;
         options.pan.touchMode = 'smart';

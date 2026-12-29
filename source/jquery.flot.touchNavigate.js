@@ -52,7 +52,7 @@ import { trigger } from './helpers.js';
 
 /**
  * @typedef {NavigationStateBase & (
- *   { navigationConstraint: 'unconstrained', currentTouchedAxis: TouchedAxisDirection, touchedAxis: NavigationAxis[] | null | undefined }
+ *   { navigationConstraint: 'unconstrained', currentTouchedAxis: TouchedAxisDirection, touchedAxis: NavigationAxis[] | undefined }
  *   | { navigationConstraint: 'axisConstrained', currentTouchedAxis: AxisDirection, touchedAxis: NavigationAxis[] }
  * )} NavigationState Navigation state whose constraint determines whether a concrete axis is required
  */
@@ -64,7 +64,7 @@ import { trigger } from './helpers.js';
  * @property {{ interactive: boolean, enableTouch: boolean }} recenter
  */
 
-/** @typedef {((delta: PixelDelta, initialState: PlotNavigationState, axes: NavigationAxis[] | null | undefined, preventEvent: boolean, smartLock: boolean) => void) & { end: () => void }} SmartPan */
+/** @typedef {((delta: PixelDelta, initialState: PlotNavigationState, axes: NavigationAxis[] | undefined, preventEvent: boolean, smartLock: boolean) => void) & { end: () => void }} SmartPan */
 
 /**
  * @typedef {Object} TouchNavigatePlot
@@ -74,9 +74,9 @@ import { trigger } from './helpers.js';
  * @property {(pageX: number, pageY: number) => NavigationAxis[]} getTouchedAxis
  * @property {(startPageX: number, startPageY: number) => PlotNavigationState} navigationState
  * @property {SmartPan} smartPan
- * @property {(args: { left: number, top: number, axes: NavigationAxis[] | null | undefined }) => void} pan
- * @property {(args: { center: PlotPoint, amount: number, axes: NavigationAxis[] | null | undefined }) => void} zoom
- * @property {(args: { axes: NavigationAxis[] | null | undefined }) => void} recenter
+ * @property {(args: { left: number, top: number, axes?: NavigationAxis[] }) => void} pan
+ * @property {(args: { center: PlotPoint, amount: number, axes?: NavigationAxis[] }) => void} zoom
+ * @property {(args: { axes?: NavigationAxis[] }) => void} recenter
  * @property {{
  *   processOptions: Array<(plot: TouchNavigatePlot, options: TouchNavigateOptions) => void>,
  *   bindEvents: Array<(plot: TouchNavigatePlot, eventHolder: HTMLElement) => void>,
@@ -136,7 +136,7 @@ import { trigger } from './helpers.js';
             navigationState = {
                 prevTouchedAxis: 'none',
                 currentTouchedAxis: 'none',
-                touchedAxis: null,
+                touchedAxis: undefined,
                 navigationConstraint: 'unconstrained',
                 initialState: null
             },
@@ -254,10 +254,12 @@ import { trigger } from './helpers.js';
 
                     var dist = pinchDistance(e);
 
-                    if (gestureState.zoomEnable || (gestureState.prevDistance != null && Math.abs(dist - gestureState.prevDistance) > ZOOM_DISTANCE_MARGIN)) {
-                        zoomPlot(plot, e, gestureState, navigationState);
-
-                        //activate zoom mode
+                    var previous = gestureState.prevDistance;
+                    if (previous == null || previous === 0) {
+                        gestureState.prevDistance = dist;
+                    } else if (gestureState.zoomEnable || Math.abs(dist - previous) > ZOOM_DISTANCE_MARGIN) {
+                        zoomPlot(plot, e, dist / previous, navigationState);
+                        gestureState.prevDistance = dist;
                         gestureState.zoomEnable = true;
                     }
                     pinchDragTimeout = null;
@@ -334,22 +336,20 @@ import { trigger } from './helpers.js';
         }
 
         if (noAxisTouched(navigationState)) {
-            navigationState.touchedAxis = null;
+            navigationState.touchedAxis = undefined;
             navigationState.prevTouchedAxis = 'none';
             navigationState.currentTouchedAxis = 'none';
         }
     }
 
-    /** @param {TouchNavigatePlot} plot @param {GestureEvent} e @param {GestureState} gestureState @param {NavigationState} navigationState */
-    function zoomPlot(plot, e, gestureState, navigationState) {
+    /** @param {TouchNavigatePlot} plot @param {GestureEvent} e @param {number} zoomAmount @param {NavigationState} navigationState */
+    function zoomPlot(plot, e, zoomAmount, navigationState) {
         var offset = plot.offset(),
             point = getPoint(e, 'pinch'),
             center = {
                 left: point.x - offset.left,
                 top: point.y - offset.top
-            },
-            zoomAmount = pinchDistance(e) / gestureState.prevDistance,
-            dist = pinchDistance(e);
+            };
 
         // send the computed touched axis to the zoom function so that it only zooms on that one
         plot.zoom({
@@ -357,7 +357,6 @@ import { trigger } from './helpers.js';
             amount: zoomAmount,
             axes: navigationState.touchedAxis
         });
-        gestureState.prevDistance = dist;
     }
 
     /** @param {GestureEvent} e @param {GestureState} gestureState */
@@ -400,7 +399,7 @@ import { trigger } from './helpers.js';
 
         switch (navigationState.navigationConstraint) {
             case 'unconstrained':
-                navigationState.touchedAxis = null;
+                navigationState.touchedAxis = undefined;
                 gestureState.prevTapPosition = {
                     x: gestureState.prevPanPosition.x,
                     y: gestureState.prevPanPosition.y

@@ -119,8 +119,8 @@ import { plugins } from './plugin-registry.js';
      * Each field is a required number belonging to exactly one axis.
      *
      * @param {ErrorBarDirection} errors
-     * @param {boolean | null} [xAsymmetric]
-     * @param {boolean | null} [yAsymmetric]
+     * @param {boolean} [xAsymmetric]
+     * @param {boolean} [yAsymmetric]
      * @returns {ErrorBarFormat}
      * @internal
      */
@@ -157,7 +157,8 @@ import { plugins } from './plugin-registry.js';
     function processRawData(_plot, series, _data, datapoints) {
         var points = series.points;
         if (points.errorbars) {
-            datapoints.format = createErrorBarFormat(points.errorbars, points.xerr.asymmetric, points.yerr.asymmetric);
+            datapoints.format = createErrorBarFormat(points.errorbars,
+                Boolean(points.xerr.asymmetric), Boolean(points.yerr.asymmetric));
         }
     }
 

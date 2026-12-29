@@ -173,7 +173,7 @@ $.plot(placeholder, data, options);
 ```js
 legend: {
     show: boolean
-    labelFormatter: null or (fn: string, series object -> string)
+    labelFormatter: null or (fn: string, series object -> string or null)
     noColumns: number
     position: "ne" or "nw" or "se" or "sw"
     margin: number of pixels or [x margin, y margin]
@@ -195,8 +195,10 @@ labelFormatter: function(label, series) {
 }
 ```
 
-To prevent a series from showing up in the legend, simply have the function
-return null.
+The formatter receives an empty string for a missing label. Return null
+to hide a labeled series in the legend. When a pie chart uses both formatters,
+the pie label formatter receives the legend formatter's result, or an empty
+string if the legend formatter returns null.
 
 "noColumns" is the number of columns to divide the legend table into.
 "position" specifies the overall placement of the legend within the

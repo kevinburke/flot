@@ -37,6 +37,39 @@ test("the standalone pie plugin normalizes scalar and paired data for label form
 	await expect(page.locator(".pieLabel")).toHaveCount(2);
 });
 
+test("formatters receive an empty string for missing labels", async ({ page }) => {
+	await page.goto("/");
+	await page.addScriptTag({ url: "/dist/plugins/jquery.flot.pie.js" });
+	await page.evaluate(() => {
+		const pie = {
+			show: true,
+			label: { show: true, formatter: (label: string) => label.toUpperCase() || "Unnamed" },
+		};
+		$.plot("#placeholder", [{ data: 1 }], { series: { pie } });
+	});
+	await expect(page.locator(".pieLabel")).toHaveText("Unnamed");
+	await page.evaluate(() => {
+		$.plot("#placeholder", [{ data: 1 }], {
+			legend: { labelFormatter: (label) => label.trim() || "Other" },
+			series: {
+				pie: { show: true, label: { show: true, formatter: (label) => label.toUpperCase() } },
+			},
+		});
+	});
+	await expect(page.locator(".pieLabel")).toHaveText("OTHER");
+
+	// A legend formatter can return null to hide an entry.
+	await page.evaluate(() => {
+		$.plot("#placeholder", [{ label: "Hidden", data: 1 }], {
+			legend: { labelFormatter: () => null },
+			series: {
+				pie: { show: true, label: { show: true, formatter: (label) => label.trim() || "Slice" } },
+			},
+		});
+	});
+	await expect(page.locator(".pieLabel")).toHaveText("Slice");
+});
+
 test("absolute bar widths stay in axis units when point spacing changes", async ({ page }) => {
 	await page.goto("/");
 	const widths = await page.evaluate(() => {
