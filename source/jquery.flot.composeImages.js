@@ -123,7 +123,7 @@ import { browser } from './jquery.flot.browser.js';
             // CORS requests for style sheets throw and an exception on Chrome > 64
             try {
                 // in Chrome, the external CSS files are empty when the page is directly loaded from disk
-				var rules = /** @type {any[]} */ (styleSheets[i].cssRules || []);
+				var rules = styleSheets[i].cssRules;
                 for (var j = 0; j < rules.length; j++) {
                     var rule = rules[j];
                     rulesList.push(rule.cssText);

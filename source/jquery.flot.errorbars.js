@@ -211,24 +211,17 @@ import { plugins } from './plugin-registry.js';
             ps = s.datapoints.pointsize,
             ax = [s.xaxis, s.yaxis],
             radius = s.points.radius,
-            err = [s.points.xerr, s.points.yerr],
-            /** @type {ErrorBarCap | number | boolean} */ tmp;
+            err = [s.points.xerr, s.points.yerr];
 
-        //sanity check, in case some inverted axis hack is applied to flot
-        var invertX = false;
-        if (ax[0].p2c(ax[0].max) < ax[0].p2c(ax[0].min)) {
-            invertX = true;
-            tmp = err[0].lowerCap;
-            err[0].lowerCap = err[0].upperCap;
-            err[0].upperCap = tmp;
-        }
-
-        var invertY = false;
-        if (ax[1].p2c(ax[1].min) < ax[1].p2c(ax[1].max)) {
-            invertY = true;
-            tmp = err[1].lowerCap;
-            err[1].lowerCap = err[1].upperCap;
-            err[1].upperCap = tmp;
+        // Cap order follows the data, even when an axis runs backwards.
+        // Never swap properties on the caller's options between draws.
+        var inverted = [ax[0].p2c(ax[0].max) < ax[0].p2c(ax[0].min),
+            ax[1].p2c(ax[1].min) < ax[1].p2c(ax[1].max)];
+        for (var e = 0; e < err.length; e++) {
+            if (inverted[e]) {
+                var caps = err[e];
+                err[e] = { ...caps, lowerCap: caps.upperCap, upperCap: caps.lowerCap };
+            }
         }
 
         for (var i = 0; i < s.datapoints.points.length; i += ps) {
@@ -240,15 +233,11 @@ import { plugins } from './plugin-registry.js';
                 /** @type {[number, number]} */
                 var minmax = [ax[e].min, ax[e].max];
 
-                //draw this error?
-                if (errRanges[e * err.length]) {
-                    //data coordinates
-                    var x = points[i],
-                        y = points[i + 1];
-
-                    //errorbar ranges
-                    var upper = [x, y][e] + errRanges[e * err.length + 1],
-                        lower = [x, y][e] - errRanges[e * err.length];
+                var low = errRanges[2 * e], high = errRanges[2 * e + 1];
+                var x = points[i], y = points[i + 1];
+                if (low != null && high != null && x != null && y != null) {
+                    var center = e === 0 ? x : y;
+                    var upper = center + high, lower = center - low;
 
                     //points outside of the canvas
                     if (err[e].err === 'x') {
@@ -276,18 +265,10 @@ import { plugins } from './plugin-registry.js';
                         lower = minmax[0];
                     }
 
-                    //sanity check, in case some inverted axis hack is applied to flot
-                    if ((err[e].err === 'x' && invertX) || (err[e].err === 'y' && invertY)) {
-                        //swap coordinates
-                        tmp = lower;
-                        lower = upper;
-                        upper = tmp;
-                        tmp = drawLower;
-                        drawLower = drawUpper;
-                        drawUpper = tmp;
-                        tmp = minmax[0];
-                        minmax[0] = minmax[1];
-                        minmax[1] = tmp;
+                    if (inverted[e]) {
+                        [lower, upper] = [upper, lower];
+                        [drawLower, drawUpper] = [drawUpper, drawLower];
+                        minmax.reverse();
                     }
 
                     // convert to pixels
@@ -299,7 +280,7 @@ import { plugins } from './plugin-registry.js';
                     minmax[1] = ax[e].p2c(minmax[1]);
 
                     //same style as points by default
-                    var lw = err[e].lineWidth ? err[e].lineWidth : s.points.lineWidth,
+                    var lw = err[e].lineWidth || s.points.lineWidth,
                         sw = s.points.shadowSize != null ? s.points.shadowSize : s.shadowSize;
 
                     //shadow as for points
@@ -313,9 +294,7 @@ import { plugins } from './plugin-registry.js';
                         drawError(ctx, err[e], x, y, upper, lower, drawUpper, drawLower, radius, w / 2, minmax);
                     }
 
-                    ctx.strokeStyle = err[e].color
-                        ? err[e].color
-                        : s.color;
+                    ctx.strokeStyle = err[e].color || s.color;
                     ctx.lineWidth = lw;
                     //draw it
                     drawError(ctx, err[e], x, y, upper, lower, drawUpper, drawLower, radius, 0, minmax);

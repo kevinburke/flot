@@ -94,8 +94,11 @@ color.extract = function (elem, css) {
             break;
         }
 
+        if (!elem.parentElement) {
+            break;
+        }
         elem = elem.parentElement;
-    } while (elem != null && elem.nodeName.toLowerCase() !== "body");
+    } while (elem.nodeName.toLowerCase() !== "body");
 
     // catch Safari's way of signalling transparent
     if (c === "rgba(0, 0, 0, 0)") {

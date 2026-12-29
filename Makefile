@@ -64,7 +64,7 @@ types-source-strict: types-source ## alias for the full source check
 
 types-source-file: node_modules ## strictly check one source file and its imports
 	test -n "$(FILE)"
-	$(NODE_BIN)/tsc --ignoreConfig --allowJs --checkJs --noEmit --strict --noImplicitReturns --strictNullChecks false --skipLibCheck --target ES2019 --module ESNext --moduleResolution bundler --lib ES2019,DOM --types jquery source/globals.d.ts $(FILE)
+	$(NODE_BIN)/tsc --ignoreConfig --allowJs --checkJs --noEmit --strict --noImplicitReturns --skipLibCheck --target ES2019 --module ESNext --moduleResolution bundler --lib ES2019,DOM --types jquery source/globals.d.ts $(FILE)
 
 publint: build ## validate package.json fields and exports
 	npx --yes publint --strict

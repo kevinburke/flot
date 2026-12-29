@@ -170,13 +170,8 @@ import { trigger, unbind } from './helpers.js';
 
         var SNAPPING_CONSTANT = uiConstants.SNAPPING_CONSTANT;
 
-        // FIXME: The drag handling implemented here should be
-        // abstracted out, there's some similar code from a library in
-        // the navigation plugin, this should be massaged a bit to fit
-        // the Flot cases here better and reused. Doing this would
-        // make this plugin much slimmer.
-        /** @type {{ onselectstart?: Document['onselectstart'], ondrag?: Document['ondrag'] }} */
-        var savedhandlers = {};
+        /** @type {(() => void) | null} */
+        var stopDrag = null;
 
         /** @param {PointerEvent} e */
         function onDrag(e) {
@@ -190,8 +185,7 @@ import { trigger, unbind } from './helpers.js';
         /** @param {PointerEvent} e */
         function onDragStart(e) {
             var o = plot.getOptions();
-            // only accept left-click
-            if (e.button !== 0 || o.selection.mode === null) {
+            if (o.selection.mode === null) {
                 return;
             }
 
@@ -201,16 +195,6 @@ import { trigger, unbind } from './helpers.js';
             // cancel out any text selections
             document.body.focus();
 
-            // prevent text selection and drag in old-school browsers
-            if (document.onselectstart !== undefined && savedhandlers.onselectstart == null) {
-                savedhandlers.onselectstart = document.onselectstart;
-                document.onselectstart = function () { return false; };
-            }
-            if (document.ondrag !== undefined && savedhandlers.ondrag == null) {
-                savedhandlers.ondrag = document.ondrag;
-                document.ondrag = function () { return false; };
-            }
-
             setSelectionPos(selection.first, e);
 
             selection.active = true;
@@ -218,17 +202,6 @@ import { trigger, unbind } from './helpers.js';
 
         /** @param {PointerEvent} e */
         function onDragEnd(e) {
-            // revert drag stuff for old-school browsers
-            if (document.onselectstart !== undefined) {
-                document.onselectstart = savedhandlers.onselectstart;
-            }
-
-            if (document.ondrag !== undefined) {
-                document.ondrag = savedhandlers.ondrag;
-            }
-
-            // no more dragging
-            selection.active = false;
             updateSelection(e);
 
             if (selectionIsSane()) {
@@ -469,19 +442,24 @@ import { trigger, unbind } from './helpers.js';
 
         /** @param {Event} e */
         function onPointerDown(e) {
-            if (!(e instanceof PointerEvent)) {
+            if (!(e instanceof PointerEvent) || e.button !== 0 || stopDrag) {
                 return;
             }
-            if (e.button !== 0) {
+            if (!(e.currentTarget instanceof HTMLElement)) {
                 return;
             }
-            const el = e.currentTarget;
-            if (!(el instanceof HTMLElement)) {
-                return;
-            }
-            /** @type {HTMLElement} */
-            const eventHolder = el;
+            const eventHolder = e.currentTarget;
             onDragStart(e);
+            if (!selection.active) {
+                return;
+            }
+
+            // Save the current handlers for this drag only. A shutdown can
+            // interrupt the drag before the pointer is released.
+            const pointerId = e.pointerId;
+            eventHolder.setPointerCapture(pointerId);
+            const selectStart = document.onselectstart, drag = document.ondrag;
+            document.onselectstart = document.ondrag = function() { return false; };
 
             /** @param {Event} e */
             function onPointerMove(e) {
@@ -496,14 +474,24 @@ import { trigger, unbind } from './helpers.js';
                 if (!(e instanceof PointerEvent)) {
                     return;
                 }
+                cleanup();
                 onDragEnd(e);
+            }
+
+            function cleanup() {
+                document.onselectstart = selectStart;
+                document.ondrag = drag;
+                selection.active = false;
+                stopDrag = null;
                 eventHolder.removeEventListener("pointermove", onPointerMove);
                 eventHolder.removeEventListener("pointerup", onPointerUp);
                 eventHolder.removeEventListener("pointercancel", onPointerUp);
-                eventHolder.releasePointerCapture(e.pointerId);
+                if (eventHolder.hasPointerCapture(pointerId)) {
+                    eventHolder.releasePointerCapture(pointerId);
+                }
             }
 
-            eventHolder.setPointerCapture(e.pointerId);
+            stopDrag = cleanup;
             eventHolder.addEventListener("pointermove", onPointerMove);
             eventHolder.addEventListener("pointerup", onPointerUp);
             eventHolder.addEventListener("pointercancel", onPointerUp);
@@ -668,6 +656,9 @@ import { trigger, unbind } from './helpers.js';
         });
 
         plot.hooks.shutdown.push(function (plot, eventHolder) {
+            if (stopDrag) {
+                stopDrag();
+            }
             unbind(eventHolder, "pointerdown", onPointerDown);
         });
     }

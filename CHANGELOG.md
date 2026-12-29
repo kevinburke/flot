@@ -7,6 +7,26 @@ For earlier upstream history, see the [flot/flot repository](https://github.com/
 
 ## Unreleased
 
+## [5.3.0] - 2026-12-28
+
+### Fixed
+
+- Skip missing coordinates when drawing and highlighting points, bars and
+  error bars. Keep gaps in interpolated data and finish the vertical step
+  before a gap in a stepped line.
+- Honor point symbol callbacks and leave points hollow when fill is disabled.
+- Keep error bar caps in place across redraws of an inverted axis without
+  modifying the caller's options.
+- Let an empty `growOnly` axis expand when the first data arrives.
+- Restore the page's drag and text selection handlers if a plot shuts down
+  during a selection.
+
+### Development
+
+- Enable TypeScript strict null checking for the JavaScript source, internal
+  type tests and single-file checks. CI now catches nullable arguments passed
+  to functions that expect a value or an omitted argument.
+
 ## [5.2.0] - 2026-12-28
 
 ### Added

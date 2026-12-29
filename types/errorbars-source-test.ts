@@ -9,6 +9,12 @@ for (const field of format) {
 	const _required: true = field.required;
 }
 
+// Keep strict null checking enabled for source files. The plugin adapter
+// converts nullable user options before passing them to this helper.
+createErrorBarFormat("xy", undefined, true);
+// @ts-expect-error omit the argument or pass undefined for symmetric bars
+createErrorBarFormat("xy", null, true);
+
 // @ts-expect-error error directions are x, y, or xy
 createErrorBarFormat("yx");
 // @ts-expect-error symmetry is a boolean option

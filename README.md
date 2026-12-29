@@ -50,7 +50,7 @@ plot(document.getElementById("placeholder"), data, options);
 Or via `<script>` tag from a CDN:
 
 ```html
-<script src="https://unpkg.com/@kevinburke/flot@5.2.0/dist/flot.min.js"></script>
+<script src="https://unpkg.com/@kevinburke/flot@5.3.0/dist/flot.min.js"></script>
 <script>
   Flot.plot(document.getElementById('placeholder'), data, options);
 </script>
@@ -60,7 +60,7 @@ Or via `<script>` tag from a CDN:
 
 ```html
 <script src="https://unpkg.com/jquery@3/dist/jquery.min.js"></script>
-<script src="https://unpkg.com/@kevinburke/flot@5.2.0/dist/jquery.flot.min.js"></script>
+<script src="https://unpkg.com/@kevinburke/flot@5.3.0/dist/jquery.flot.min.js"></script>
 <script>
   $.plot("#placeholder", data, options);
 </script>
@@ -175,8 +175,7 @@ make help        # list all targets
 
 The source stays in JavaScript. TypeScript checks JSDoc annotations with
 `noImplicitAny`, `noImplicitThis` and `noImplicitReturns` on every file.
-The source configuration leaves `strictNullChecks` off. Declaration and
-packed consumer tests run with strict null checks enabled.
+Strict null checking applies to the source, declarations and packed consumer tests.
 
 ## Releasing
 

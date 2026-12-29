@@ -26,12 +26,12 @@ the tooltip from webcharts).
 
 import { plugins } from './plugin-registry.js';
 import { browser } from './jquery.flot.browser.js';
-import { drawSeries } from './jquery.flot.drawSeries.js';
+import { barBaseline, barBounds, drawSeries } from './jquery.flot.drawSeries.js';
 import { color } from './jquery.colorhelpers.js';
 import { bind, unbind, trigger } from './helpers.js';
 
 /** @typedef {'click' | 'hover'} HoverEventType */
-/** @typedef {Array<number>} HoverPoint */
+/** @typedef {[number, number, ...Array<number | null>]} HoverPoint */
 /** @typedef {{ min: number, max: number, p2c: (value: number) => number, c2p?: (value: number) => number }} HoverAxis */
 /** @typedef {(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, shadow: boolean) => void} DrawSymbol */
 
@@ -233,21 +233,13 @@ import { bind, unbind, trigger } from './helpers.js';
             pos.pageY = page.Y;
 
             var items = plot.findNearbyItems(canvasX, canvasY, seriesFilter, distance);
-            var item = items[0];
-
-            for (let i = 1; i < items.length; ++i) {
-                if (item.distance === undefined ||
-                    items[i].distance < item.distance) {
-                    item = items[i];
-                }
-            }
+            // The core sorts nearby items by distance after running plugin hooks.
+            var item = items[0] || null;
 
             if (item) {
                 // fill in mouse pos for any listeners out there
                 item.pageX = Math.trunc(item.series.xaxis.p2c(item.datapoint[0]) + offset.left);
                 item.pageY = Math.trunc(item.series.yaxis.p2c(item.datapoint[1]) + offset.top);
-            } else {
-                item = null;
             }
 
             if (options.grid.autoHighlight) {
@@ -271,6 +263,23 @@ import { bind, unbind, trigger } from './helpers.js';
         }
 
         /**
+         * @param {HoverSeries} series
+         * @param {number | HoverPoint} point
+         * @returns {HoverPoint | null}
+         */
+        function resolvePoint(series, point) {
+            if (typeof point !== 'number') {
+                return point;
+            }
+            var data = series.datapoints, start = point * data.pointsize;
+            var x = data.points[start], y = data.points[start + 1];
+            if (x == null || y == null) {
+                return null;
+            }
+            return [x, y, ...data.points.slice(start + 2, start + data.pointsize)];
+        }
+
+        /**
          * @param {number | HoverSeries} s Series or series index to highlight
          * @param {number | HoverPoint} point Datapoint or datapoint index to highlight
          * @param {string | boolean} [auto] Event name for automatic highlights, or whether the highlight is automatic
@@ -280,16 +289,15 @@ import { bind, unbind, trigger } from './helpers.js';
                 s = plot.getData()[s];
             }
 
-            if (typeof point === "number") {
-                var ps = s.datapoints.pointsize;
-                point = s.datapoints.points.slice(ps * point, ps * (point + 1));
+            var coordinates = resolvePoint(s, point);
+            if (!coordinates) {
+                return;
             }
-
-            var i = indexOfHighlight(s, point);
+            var i = indexOfHighlight(s, coordinates);
             if (i === -1) {
                 highlights.push({
                     series: s,
-                    point: point,
+                    point: coordinates,
                     auto: auto
                 });
 
@@ -309,17 +317,19 @@ import { bind, unbind, trigger } from './helpers.js';
                 plot.triggerRedrawOverlay();
                 return;
             }
+            if (s == null || point == null) {
+                throw new Error("unhighlight requires both series and point");
+            }
 
             if (typeof s === "number") {
                 s = plot.getData()[s];
             }
 
-            if (typeof point === "number") {
-                var ps = s.datapoints.pointsize;
-                point = s.datapoints.points.slice(ps * point, ps * (point + 1));
+            var coordinates = resolvePoint(s, point);
+            if (!coordinates) {
+                return;
             }
-
-            var i = indexOfHighlight(s, point);
+            var i = indexOfHighlight(s, coordinates);
             if (i !== -1) {
                 highlights.splice(i, 1);
 
@@ -403,30 +413,15 @@ import { bind, unbind, trigger } from './helpers.js';
         /** @param {HoverSeries} series @param {HoverPoint} point @param {CanvasRenderingContext2D} octx */
         function drawBarHighlight(series, point, octx) {
             var highlightColor = (typeof series.highlightColor === "string") ? series.highlightColor : color.parse(series.color).scale('a', 0.5).toString(),
-                fillStyle = highlightColor,
-                barLeft;
-
-            var barWidth = Array.isArray(series.bars.barWidth) ? series.bars.barWidth[0] : series.bars.barWidth;
-            switch (series.bars.align) {
-                case "left":
-                    barLeft = 0;
-                    break;
-                case "right":
-                    barLeft = -barWidth;
-                    break;
-                default:
-                    barLeft = -barWidth / 2;
-            }
+                bounds = barBounds(series.bars);
 
             octx.lineWidth = series.bars.lineWidth;
             octx.strokeStyle = highlightColor;
 
-            var fillTowards = series.bars.fillTowards || 0,
-                bottom = fillTowards > series.yaxis.min ? Math.min(series.yaxis.max, fillTowards) : series.yaxis.min;
-
-            drawSeries.drawBar(point[0], point[1], point[2] || bottom, barLeft, barLeft + barWidth,
+            var bottom = point[2] == null ? barBaseline(series.bars, series.yaxis) : point[2];
+            drawSeries.drawBar(point[0], point[1], bottom, bounds.left, bounds.right,
                 function() {
-                    return fillStyle;
+                    return highlightColor;
                 }, series.xaxis, series.yaxis, octx, series.bars.horizontal, series.bars.lineWidth);
         }
 

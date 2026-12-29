@@ -13,6 +13,28 @@ describe('flot', function() {
         plot.destroy();
     });
 
+    it('can grow an empty axis when data arrives', function() {
+        var placeholder = setFixtures('<div id="growing" style="width: 600px;height: 400px"></div>')
+            .find('#growing');
+        var plot = $.plot(placeholder, [[]], {xaxis: {autoScale: 'exact', growOnly: true}});
+        plot.setData([[[5, 1], [10, 2]]]);
+        plot.setupGrid(true);
+        expect(plot.getXAxes()[0].datamin).toBe(5);
+        expect(plot.getXAxes()[0].datamax).toBe(10);
+    });
+
+    it('releases canvas references and rejects drawing after destruction', function() {
+        var placeholder = setFixtures('<div id="destroyed" style="width: 600px;height: 400px"></div>')
+            .find('#destroyed');
+        var plot = $.plot(placeholder, [[]]);
+        plot.destroy();
+        plot.destroy();
+        expect(plot.getSurface()).toBe(null);
+        expect(plot.getEventHolder()).toBe(null);
+        expect(plot.getOptions()).toBe(null);
+        expect(function() { plot.draw(); }).toThrow();
+    });
+
     describe('setRange', function() {
         var placeholder, plot;
 
@@ -637,6 +659,17 @@ describe('flot', function() {
             });
             expect(item.datapoint[0]).toEqual(sampledata[0][0]);
             expect(item.datapoint[1]).toEqual(sampledata[0][1]);
+        });
+
+        it('does not interpolate across gaps in either direction', function() {
+            var points = [[1, 2], [2, 4], null, [4, 8], [5, 10]];
+            var include = function() { return true; };
+            plot = $.plot(placeholder, [points]);
+            for (var i = 0; i < 2; i++) {
+                expect(plot.findNearbyInterpolationPoint(3, 0, include)).toBe(null);
+                expect(plot.findNearbyInterpolationPoint(4.5, 0, include).datapoint[1]).toBe(9);
+                plot.setData([points.slice().reverse()]);
+            }
         });
 
         it('should interpolate the intersections properly with linear scales', function() {

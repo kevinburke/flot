@@ -7,7 +7,7 @@ test("the standalone pie plugin normalizes scalar and paired data for label form
 	await page.addScriptTag({ url: "/dist/plugins/jquery.flot.pie.js" });
 	const labels = await page.evaluate(() => {
 		const seen = new Map<string, number>();
-		$.plot(
+		const chart = $.plot(
 			"#placeholder",
 			[
 				{ label: "A", data: 1 },
@@ -28,6 +28,8 @@ test("the standalone pie plugin normalizes scalar and paired data for label form
 				},
 			},
 		);
+		seen.clear();
+		chart.draw();
 		return Array.from(seen);
 	});
 	expect(labels).toEqual([

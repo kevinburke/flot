@@ -116,19 +116,14 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
 
     /** @param {PiePlot} plot */
     function init(plot) {
-        /** @type {HTMLElement} */
-        var target = null,
-            /** @type {Options<PieSettings>} */
-            options = null,
-            /** @type {number} */
-            maxRadius = null,
-            /** @type {number} */
-            centerLeft = null,
-            /** @type {number} */
-            centerTop = null,
-            processed = false,
-            /** @type {Context} */
-            ctx = null;
+        var target = plot.getPlaceholder(),
+            maxRadius = 0,
+            centerLeft = 0,
+            centerTop = 0,
+            processed = false;
+
+        /** @type {Context | undefined} */
+        var hitContext;
 
         // interactive variables
 
@@ -218,8 +213,6 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
         function processDatapoints(plot) {
             if (!processed) {
                 processed = true;
-                target = plot.getCanvas().parentElement;
-                options = plot.getOptions();
                 plot.setData(combine(plot.getData()));
             }
         }
@@ -233,6 +226,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
 
         /** @param {SliceInput[]} data */
         function combine(data) {
+            var options = plot.getOptions();
             var total = 0,
                 combined = 0,
                 numCombined = 0,
@@ -295,7 +289,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
                 }
             }
 
-            if (numCombined > 1) {
+            if (numCombined > 1 && color != null) {
                 newdata.push({
                     data: [[1, combined]],
                     color: color,
@@ -308,9 +302,9 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
             return newdata;
         }
 
-        /** @param {PiePlot} plot @param {Context} newCtx */
-        function draw(plot, newCtx) {
-            if (!target) {
+        /** @param {PiePlot} plot @param {Context} ctx */
+        function draw(plot, ctx) {
+            if (!processed && !hitContext) {
                 return; // if no series were passed
             }
 
@@ -319,7 +313,8 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
                 legendEl = target.querySelector(".legend"),
                 legendWidth = legendEl && legendEl.firstElementChild ? legendEl.firstElementChild.clientWidth : 0;
 
-            ctx = newCtx;
+            var options = plot.getOptions();
+            hitContext = ctx;
 
             // WARNING: HACK! REWRITE THIS CODE AS SOON AS POSSIBLE!
 
@@ -580,7 +575,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
                             bgDiv.className = 'pieLabelBackground';
                             bgDiv.style.cssText = 'position:absolute;width:' + label.clientWidth + 'px;height:' + label.clientHeight + 'px;top:' + labelTop + 'px;left:' + labelLeft + 'px;background-color:' + c + ';';
                             bgDiv.style.opacity = String(options.series.pie.label.background.opacity);
-                            label.parentNode.insertBefore(bgDiv, label);
+                            target.insertBefore(bgDiv, label);
                         }
 
                         return true;
@@ -593,10 +588,6 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
 
         /** @param {Context} layer */
         function drawDonutHole(layer) {
-            // The closure-scoped `options` is set by the processDatapoints
-            // hook on first draw, but drawDonutHole can be reached from
-            // paths that fire before that hook, leaving `options` null.
-            // Read it eagerly. Upstream flot/flot#1559.
             var options = plot.getOptions();
             if (options.series.pie.innerRadius > 0) {
                 // subtract the center
@@ -638,6 +629,10 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
 
         /** @param {number} mouseX @param {number} mouseY */
         function findNearbySlice(mouseX, mouseY) {
+            var ctx = hitContext;
+            if (!ctx) {
+                return null;
+            }
             var slices = plot.getData(),
                 options = plot.getOptions(),
                 radius = options.series.pie.radius > 1 ? options.series.pie.radius : maxRadius * options.series.pie.radius,
@@ -645,7 +640,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
 
             for (var i = 0; i < slices.length; ++i) {
                 var s = slices[i];
-                if (s.pie.show) {
+                if (s.pie.show && s.startAngle != null) {
                     ctx.save();
                     ctx.beginPath();
                     ctx.moveTo(0, 0); // Center of the pie
@@ -719,8 +714,6 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
 
         /** @param {string} eventname @param {MouseEvent} e */
         function triggerClickHoverEvent(eventname, e) {
-            // See drawDonutHole above: read `options` fresh in case the
-            // event fires before processDatapoints has run.
             var options = plot.getOptions();
             var offset = plot.offset();
             var canvasX = Math.trunc(e.pageX - offset.left);
@@ -814,7 +807,7 @@ import { extend, bind, unbind, trigger, width, height } from './helpers.js';
 
             /** @param {PieSlice} series */
             function drawHighlight(series) {
-                if (series.angle <= 0 || isNaN(series.angle)) {
+                if (series.startAngle == null || series.angle <= 0 || isNaN(series.angle)) {
                     return;
                 }
 

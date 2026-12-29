@@ -31,6 +31,22 @@ import { color } from './jquery.colorhelpers.js';
  * @property {(series: DrawSeriesData, xmin: number, xmax: number, width: number, ymin: number, ymax: number, height: number) => Array<number | null>} [decimatePoints]
  */
 
+/**
+ * Keep layout, drawing and hit testing on the same bar edges.
+ * @param {Pick<DrawSeriesData["bars"], "align" | "barWidth">} bars
+ */
+export function barBounds(bars) {
+    var width = Array.isArray(bars.barWidth) ? bars.barWidth[0] : bars.barWidth;
+    var left = bars.align === 'left' ? 0 : bars.align === 'right' ? -width : -width / 2;
+    return { left, right: left + width };
+}
+
+/** @param {{fillTowards?: number}} bars @param {DrawAxis} axis */
+export function barBaseline(bars, axis) {
+    var value = bars.fillTowards || 0;
+    return value > axis.min ? Math.min(axis.max, value) : axis.min;
+}
+
 class DrawSeries {
     constructor() {
         /**
@@ -48,44 +64,7 @@ class DrawSeries {
                 ps = datapoints.pointsize,
                 /** @type {number | null} */ prevx = null,
                 /** @type {number | null} */ prevy = null;
-            var x1 = 0.0,
-                y1 = 0.0,
-                x2 = 0.0,
-                y2 = 0.0,
-                /** @type {number | null} */ mx = null,
-                /** @type {number | null} */ my = null,
-                i = 0;
-
-            /** @param {number} i */
-            var initPoints = function (i) {
-                x1 = points[i - ps];
-                y1 = points[i - ps + 1];
-                x2 = points[i];
-                y2 = points[i + 1];
-            };
-
-            var handleSteps = function () {
-                if (mx !== null && my !== null) {
-                    // if middle point exists, transfer p2 -> p1 and p1 -> mp
-                    x2 = x1;
-                    y2 = y1;
-                    x1 = mx;
-                    y1 = my;
-
-                    // 'remove' middle point
-                    mx = null;
-                    my = null;
-
-                    return true;
-                } else if (y1 !== y2 && x1 !== x2) {
-                    // create a middle point
-                    y2 = y1;
-                    mx = x2;
-                    my = y1;
-                }
-
-                return false;
-            };
+            var x1 = 0, y1 = 0, x2 = 0, y2 = 0;
 
             var handleYMinClipping = function () {
                 if (y1 <= y2 && y1 < axisy.min) {
@@ -164,7 +143,16 @@ class DrawSeries {
                 return false;
             };
 
-            var drawLine = function () {
+            /** @param {number} ax @param {number} ay @param {number} bx @param {number} by */
+            function drawSegment(ax, ay, bx, by) {
+                x1 = ax;
+                y1 = ay;
+                x2 = bx;
+                y2 = by;
+                if (handleYMinClipping() || handleYMaxClipping() || handleXMinClipping() || handleXMaxClipping()) {
+                    return;
+                }
+
                 if (x1 !== prevx || y1 !== prevy) {
                     ctx.moveTo(axisx.p2c(x1) + xoffset, axisy.p2c(y1) + yoffset);
                 }
@@ -172,57 +160,23 @@ class DrawSeries {
                 prevx = x2;
                 prevy = y2;
                 ctx.lineTo(axisx.p2c(x2) + xoffset, axisy.p2c(y2) + yoffset);
-            };
-
-            ctx.beginPath();
-            for (i = ps; i < points.length; i += ps) {
-                initPoints(i);
-
-                if (x1 === null || x2 === null) {
-                    mx = null;
-                    my = null;
-                    continue;
-                }
-
-                if (isNaN(x1) || isNaN(x2) || isNaN(y1) || isNaN(y2)) {
-                    prevx = null;
-                    prevy = null;
-                    continue;
-                }
-
-                if (steps) {
-                    var hadMiddlePoint = handleSteps();
-                    if (hadMiddlePoint) {
-                        // Subtract pointsize from i to have current point p1 handled again.
-                        i -= ps;
-                    }
-                }
-                if (handleYMinClipping()) {
-                    continue;
-                }
-                if (handleYMaxClipping()) {
-                    continue;
-                }
-                if (handleXMinClipping()) {
-                    continue;
-                }
-                if (handleXMaxClipping()) {
-                    continue;
-                }
-
-                drawLine();
             }
 
-            // Connects last two points in case middle point exists after the loop.
-            if (mx !== null && my !== null) {
-                initPoints(i);
-                handleSteps();
+            ctx.beginPath();
+            for (var i = ps; i < points.length; i += ps) {
+                var ax = points[i - ps], ay = points[i - ps + 1],
+                    bx = points[i], by = points[i + 1];
+                if (ax == null || ay == null || bx == null || by == null ||
+                    isNaN(ax) || isNaN(ay) || isNaN(bx) || isNaN(by)) {
+                    prevx = prevy = null;
+                    continue;
+                }
 
-                if (!handleYMinClipping() &&
-                    !handleYMaxClipping() &&
-                    !handleXMinClipping() &&
-                    !handleXMaxClipping()) {
-                    drawLine();
+                if (steps && ax !== bx && ay !== by) {
+                    drawSegment(ax, ay, bx, ay);
+                    drawSegment(bx, ay, bx, by);
+                } else {
+                    drawSegment(ax, ay, bx, by);
                 }
             }
 
@@ -271,7 +225,7 @@ class DrawSeries {
                 }
 
                 if (areaOpen) {
-                    if (ps > 0 && x1 != null && x2 == null) {
+                    if (ps > 0 && x1 != null && (x2 == null || y2 == null)) {
                         // at turning point
                         segmentEnd = i;
                         ps = -ps;
@@ -290,7 +244,7 @@ class DrawSeries {
                     }
                 }
 
-                if (x1 == null || x2 == null) {
+                if (x1 == null || x2 == null || y1 == null || y2 == null) {
                     mx = null;
                     my = null;
                     continue;
@@ -502,9 +456,8 @@ class DrawSeries {
              * @param {number} y
              * @param {number} radius
              * @param {boolean} shadow
-             * @param {boolean} fill
              */
-            function drawCircle(ctx, x, y, radius, shadow, fill) {
+            function drawCircle(ctx, x, y, radius, shadow) {
                 ctx.moveTo(x + radius, y);
                 ctx.arc(x, y, radius, 0, shadow ? Math.PI : Math.PI * 2, false);
             }
@@ -527,7 +480,7 @@ class DrawSeries {
                 for (var i = 0; i < points.length; i += ps) {
                     var x = points[i],
                         y = points[i + 1];
-                    if (x == null || x < axisx.min || x > axisx.max || y < axisy.min || y > axisy.max) {
+                    if (x == null || y == null || x < axisx.min || x > axisx.max || y < axisy.min || y > axisy.max) {
                         continue;
                     }
 
@@ -536,7 +489,7 @@ class DrawSeries {
 
                     drawSymbolFn(ctx, x, y, radius, shadow, fill);
                 }
-                if (drawSymbolFn.fill && !shadow) {
+                if (fill && drawSymbolFn.fill && !shadow) {
                     ctx.fill();
                 }
                 ctx.stroke();
@@ -560,12 +513,17 @@ class DrawSeries {
                 symbol = series.points.symbol,
                 /** @type {DrawSymbol} */ drawSymbolFn;
 
-            if (symbol === 'circle') {
+            if (typeof symbol === 'function') {
+                drawSymbolFn = symbol;
+            } else if (symbol === 'circle') {
                 drawSymbolFn = drawCircle;
-            } else if (typeof symbol === 'string' && typeof drawSymbol === 'object' && drawSymbol !== null && drawSymbol[symbol]) {
-                drawSymbolFn = drawSymbol[symbol];
             } else if (typeof drawSymbol === 'function') {
                 drawSymbolFn = drawSymbol;
+            } else if (drawSymbol && drawSymbol[symbol]) {
+                drawSymbolFn = drawSymbol[symbol];
+            } else {
+                ctx.restore();
+                throw new Error('Unknown point symbol: ' + symbol);
             }
 
             // If the user sets the line width to 0, we change it to a very
@@ -576,10 +534,13 @@ class DrawSeries {
             }
 
             ctx.lineWidth = lw;
-            ctx.fillStyle = getFillStyle(series.points, series.color, null, null, getColorOrGradient);
+            var fillStyle = getFillStyle(series.points, series.color, null, null, getColorOrGradient);
+            if (fillStyle) {
+                ctx.fillStyle = fillStyle;
+            }
             ctx.strokeStyle = series.color;
             plotPoints(datapoints, radius,
-                true, 0, false,
+                series.points.fill !== false && series.points.fill !== 0, 0, false,
                 series.xaxis, series.yaxis, drawSymbolFn);
             ctx.restore();
         }
@@ -675,8 +636,9 @@ class DrawSeries {
             top = axisy.p2c(top);
 
             // fill the bar
-            if (fillStyleCallback) {
-                c.fillStyle = fillStyleCallback(bottom, top);
+            var fillStyle = fillStyleCallback && fillStyleCallback(bottom, top);
+            if (fillStyle) {
+                c.fillStyle = fillStyle;
                 c.fillRect(left, top, right - left, bottom - top)
             }
 
@@ -745,17 +707,17 @@ class DrawSeries {
             function plotBars(datapoints, barLeft, barRight, fillStyleCallback, axisx, axisy) {
                 var points = datapoints.points,
                     ps = datapoints.pointsize,
-                    fillTowards = series.bars.fillTowards || 0,
-                    defaultBottom = fillTowards > axisy.min ? Math.min(axisy.max, fillTowards) : axisy.min;
+                    defaultBottom = barBaseline(series.bars, axisy);
 
                 for (var i = 0; i < points.length; i += ps) {
-                    if (points[i] == null) {
+                    var x = points[i], y = points[i + 1];
+                    if (x == null || y == null) {
                         continue;
                     }
 
                     // Use third point as bottom if pointsize is 3
-                    var bottom = ps === 3 ? points[i + 2] : defaultBottom;
-                    drawBar(points[i], points[i + 1], bottom, barLeft, barRight, fillStyleCallback, axisx, axisy, ctx, series.bars.horizontal, series.bars.lineWidth);
+                    var bottom = ps === 3 ? points[i + 2] : null;
+                    drawBar(x, y, bottom == null ? defaultBottom : bottom, barLeft, barRight, fillStyleCallback, axisx, axisy, ctx, series.bars.horizontal, series.bars.lineWidth);
                 }
             }
 
@@ -775,25 +737,13 @@ class DrawSeries {
             ctx.lineWidth = series.bars.lineWidth;
             ctx.strokeStyle = series.color;
 
-            var barLeft;
-            var barWidth = Array.isArray(series.bars.barWidth) ? series.bars.barWidth[0] : series.bars.barWidth;
-            switch (series.bars.align) {
-                case "left":
-                    barLeft = 0;
-                    break;
-                case "right":
-                    barLeft = -barWidth;
-                    break;
-                default:
-                    barLeft = -barWidth / 2;
-            }
-
+            var bounds = barBounds(series.bars);
             /** @type {((bottom: number, top: number) => FillStyle | null) | null} */
             var fillStyleCallback = series.bars.fill ? function(bottom, top) {
                 return getFillStyle(series.bars, series.color, bottom, top, getColorOrGradient);
             } : null;
 
-            plotBars(datapoints, barLeft, barLeft + barWidth, fillStyleCallback, series.xaxis, series.yaxis);
+            plotBars(datapoints, bounds.left, bounds.right, fillStyleCallback, series.xaxis, series.yaxis);
             ctx.restore();
         }
 
