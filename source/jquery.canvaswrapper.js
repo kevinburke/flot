@@ -317,8 +317,8 @@ class Canvas {
 	 * @param {string} layer CSS classes identifying the text layer.
 	 * @param {CanvasText} text Text to measure.
 	 * @param {CanvasFont} font CSS classes or a font specification.
-	 * @param {number | null | undefined} [angle] Rotation angle in degrees.
-	 * @param {number | null | undefined} [width] Maximum text width in pixels.
+	 * @param {number} [angle] Rotation angle in degrees.
+	 * @param {number} [width] Maximum text width in pixels.
 	 */
     getTextInfo(layer, text, font, angle, width) {
         var textStyle, styleKey, fill, layerCache, styleCache, info;
@@ -429,8 +429,8 @@ class Canvas {
 	 * @param {number} y Vertical position in pixels.
 	 * @param {CanvasText} text Text to draw.
 	 * @param {CanvasFont} font CSS classes or a font specification.
-	 * @param {number | null | undefined} [angle] Rotation angle in degrees.
-	 * @param {number | null | undefined} [width] Maximum text width in pixels.
+	 * @param {number} [angle] Rotation angle in degrees.
+	 * @param {number} [width] Maximum text width in pixels.
 	 * @param {'left' | 'center' | 'right'} [halign] Horizontal alignment.
 	 * @param {'top' | 'middle' | 'bottom'} [valign] Vertical alignment.
 	 * @param {SVGTransform[]} [transforms] SVG transforms to apply to the text.

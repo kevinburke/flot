@@ -2605,7 +2605,7 @@ class Plot {
                             return nullBox;
                         }
 
-                        surface.addText(layer, x, y, label, font, null, null, halign, valign);
+                        surface.addText(layer, x, y, label, font, undefined, undefined, halign, valign);
 
                         return newLabelBox;
                     };
